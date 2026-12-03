@@ -190,6 +190,85 @@
         ]
       },
       "id": "2026-12-07_2_1796316411"
+    },
+    {
+      "date": "2026-12-09",
+      "category": "Under 8 - 2019",
+      "season": "2026/2027",
+      "present_players": 9,
+      "type": "Tattica",
+      "objective": "Fase di non possesso e compattezza tra le linee",
+      "focus": "Lettura preventiva dello spazio",
+      "duration": 90,
+      "include_match": true,
+      "plan": {
+        "titolo_seduta": "La diga difensiva: lettura e compattezza tra le linee",
+        "focus_generale": "Fase di non possesso e compattezza tra le linee, con particolare attenzione alla lettura preventiva dello spazio per i bambini di 7-8 anni.",
+        "blocchi": [
+          {
+            "fase": "Riscaldamento & Stretching",
+            "nome_esercizio": "il riscaldamento dei piccoli esploratori",
+            "durata_minuti": 14,
+            "tipologia": "Atletico/Stretching",
+            "spazi_materiale": "Metà campo, 14 cinesini, 7 palloni | Area/attrezzi tarati su 9 presenti",
+            "descrizione": "I 14 bambini si muovono liberamente all'interno dello spazio delimitato dai cinesini eseguendo movimenti vari su comando dell'allenatore (corsa leggera, skip, calciate, mobilità articolare per braccia e anche). Al segnale, devono fermarsi in equilibrio su un piede simulando statue. — [Presenti: 9 ragazzi | 4 coppie + 1 jolly/rotazione rapida | 3 gruppi da ~4 / 2 gruppi da ~6]",
+            "coaching_points": "Mantenere la concentrazione, postura corretta del corpo, reattività immediata ai segnali acustici e visivi. | Gestisci rotazioni e recuperi per 9 giocatori in campo.",
+            "base_descrizione": "I 14 bambini si muovono liberamente all'interno dello spazio delimitato dai cinesini eseguendo movimenti vari su comando dell'allenatore (corsa leggera, skip, calciate, mobilità articolare per braccia e anche). Al segnale, devono fermarsi in equilibrio su un piede simulando statue.",
+            "base_spazi_materiale": "Metà campo, 14 cinesini, 7 palloni",
+            "base_coaching_points": "Mantenere la concentrazione, postura corretta del corpo, reattività immediata ai segnali acustici e visivi."
+          },
+          {
+            "fase": "Atletica, Forza & Coordinazione",
+            "nome_esercizio": "circuito motorio della giungla",
+            "durata_minuti": 22,
+            "tipologia": "Atletico/Stretching",
+            "spazi_materiale": "4 cerchi, 4 ostacolini bassi, 3 slalom, 14 conetti | Area/attrezzi tarati su 9 presenti",
+            "descrizione": "I 14 giocatori sono divisi in due gruppi da 7 e affrontano un percorso a stazioni: saltare dentro i cerchi a piedi uniti, superare gli ostacolini bassi con balzi controllati, slalom rapido tra i paletti e volata finale in accelerazione di 10 metri. — [Presenti: 9 ragazzi | 4 coppie + 1 jolly/rotazione rapida | 3 gruppi da ~4 / 2 gruppi da ~6]",
+            "coaching_points": "Qualità dell'appoggio plantare, coordinazione braccia-gambe, controllo dell'equilibrio nei cambi di direzione. | Gestisci rotazioni e recuperi per 9 giocatori in campo.",
+            "base_descrizione": "I 14 giocatori sono divisi in due gruppi da 7 e affrontano un percorso a stazioni: saltare dentro i cerchi a piedi uniti, superare gli ostacolini bassi con balzi controllati, slalom rapido tra i paletti e volata finale in accelerazione di 10 metri.",
+            "base_spazi_materiale": "4 cerchi, 4 ostacolini bassi, 3 slalom, 14 conetti",
+            "base_coaching_points": "Qualità dell'appoggio plantare, coordinazione braccia-gambe, controllo dell'equilibrio nei cambi di direzione."
+          },
+          {
+            "fase": "Esercizi Analitici (Non Competitivi)",
+            "nome_esercizio": "osserva e copri lo spazio",
+            "durata_minuti": 18,
+            "tipologia": "Non Competitivo",
+            "spazi_materiale": "Area di 15x15 metri, cinesini colorati, 4 palloni | Area/attrezzi tarati su 9 presenti",
+            "descrizione": "A coppie senza avversari diretti, un giocatore muove il pallone lentamente con i piedi e il compagno di fronte deve indietreggiare mantenendo la giusta distanza di sicurezza e orientando il corpo per chiudere la linea di passaggio ideale. — [Presenti: 9 ragazzi | 4 coppie + 1 jolly/rotazione rapida | 3 gruppi da ~4 / 2 gruppi da ~6]",
+            "coaching_points": "Postura laterale del corpo, scivolamento difensivo senza incrociare le gambe, sguardo rivolto sempre alla palla e all'avversario. | Gestisci rotazioni e recuperi per 9 giocatori in campo.",
+            "base_descrizione": "A coppie senza avversari diretti, un giocatore muove il pallone lentamente con i piedi e il compagno di fronte deve indietreggiare mantenendo la giusta distanza di sicurezza e orientando il corpo per chiudere la linea di passaggio ideale.",
+            "base_spazi_materiale": "Area di 15x15 metri, cinesini colorati, 4 palloni",
+            "base_coaching_points": "Postura laterale del corpo, scivolamento difensivo senza incrociare le gambe, sguardo rivolto sempre alla palla e all'avversario."
+          },
+          {
+            "fase": "Esercizi Situazionali (Competitivi)",
+            "nome_esercizio": "difendi la zona sicura 2v2",
+            "durata_minuti": 22,
+            "tipologia": "Competitivo",
+            "spazi_materiale": "Due campi ridotti 12x15 metri, 4 porticine, 8 casacche, palloni | Area/attrezzi tarati su 9 presenti",
+            "descrizione": "Situazione di 2 contro 2 in spazi ristretti. La squadra in non possesso deve comunicare e stringere le distanze tra i due difensori per impedire agli attaccanti di trovare spazi centrali per calciare in porta. — [Presenti: 9 ragazzi | 4 coppie + 1 jolly/rotazione rapida | 3 gruppi da ~4 / 2 gruppi da ~6]",
+            "coaching_points": "Comunicazione verbale tra compagni, chiusura dello spazio centrale, il primo difensore pressa la palla e il secondo copre lo spazio alle spalle. | Gestisci rotazioni e recuperi per 9 giocatori in campo.",
+            "base_descrizione": "Situazione di 2 contro 2 in spazi ristretti. La squadra in non possesso deve comunicare e stringere le distanze tra i due difensori per impedire agli attaccanti di trovare spazi centrali per calciare in porta.",
+            "base_spazi_materiale": "Due campi ridotti 12x15 metri, 4 porticine, 8 casacche, palloni",
+            "base_coaching_points": "Comunicazione verbale tra compagni, chiusura dello spazio centrale, il primo difensore pressa la palla e il secondo copre lo spazio alle spalle."
+          },
+          {
+            "fase": "Partitella Finale",
+            "nome_esercizio": "partita a tema: la muraglia cinese",
+            "durata_minuti": 14,
+            "tipologia": "Partitella",
+            "spazi_materiale": "Campo ridotto 25x35 metri, 2 porte regolamentari ridotte, casacche | Area/attrezzi tarati su 9 presenti",
+            "descrizione": "Partita finale 7 contro 7. Regola speciale: la squadra che si difende guadagna un punto extra se riesce a recuperare palla mantenendo la linea difensiva stretta e compatta senza farsi imbucare centralmente. — [Presenti: 9 ragazzi | 4 coppie + 1 jolly/rotazione rapida | 3 gruppi da ~4 / 2 gruppi da ~6]",
+            "coaching_points": "Applicazione dei principi di compattezza visti durante la seduta, divertimento, rispetto delle regole e collaborazione di squadra. | Gestisci rotazioni e recuperi per 9 giocatori in campo.",
+            "base_descrizione": "Partita finale 7 contro 7. Regola speciale: la squadra che si difende guadagna un punto extra se riesce a recuperare palla mantenendo la linea difensiva stretta e compatta senza farsi imbucare centralmente.",
+            "base_spazi_materiale": "Campo ridotto 25x35 metri, 2 porte regolamentari ridotte, casacche",
+            "base_coaching_points": "Applicazione dei principi di compattezza visti durante la seduta, divertimento, rispetto delle regole e collaborazione di squadra."
+          }
+        ]
+      },
+      "status": "programmata",
+      "id": "2026-12-09_1796317656438"
     }
   ],
   "gemini_api_key": "",
