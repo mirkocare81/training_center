@@ -41,6 +41,46 @@ def get_secret_safe(key, default=""):
         return default
 
 
+def extract_category_age_sort_key(category_label: str) -> tuple:
+    """Restituisce una chiave numerica per ordinare le categorie per età crescente."""
+    label = (category_label or "").strip()
+    low = label.lower()
+
+    m_under = re.search(r"under\s*(\d+)|\bu\s*(\d+)\b", low)
+    if m_under:
+        u_num = int(m_under.group(1) or m_under.group(2))
+        return (0, u_num, label)
+
+    m_year = re.search(r"\b(19\d\d|20\d\d)\b", low)
+    if m_year:
+        birth_year = int(m_year.group(1))
+        est_age = datetime.now().year - birth_year
+        return (0, est_age, label)
+
+    if "piccoli amici" in low:
+        return (0, 6, label)
+    if "primi calci" in low:
+        return (0, 8, label)
+    if "pulcini" in low:
+        return (0, 10, label)
+    if "esordienti" in low:
+        return (0, 12, label)
+    if "giovanissimi" in low:
+        return (0, 14, label)
+    if "allievi" in low:
+        return (0, 16, label)
+    if "juniores" in low or "primavera" in low:
+        return (0, 19, label)
+    if "prima squadra" in low or "seniores" in low:
+        return (1, 99, label)
+
+    return (2, 100, label)
+
+
+def sort_categories_by_age(categories: list) -> list:
+    return sorted(categories or [], key=extract_category_age_sort_key)
+
+
 def infer_age_from_category(category_label: str) -> str:
     if not category_label:
         return "età giovanile/agonistica non specificata"
@@ -207,6 +247,7 @@ def load_data():
             "Prima Squadra",
         ],
     )
+    loaded["categories"] = sort_categories_by_age(loaded["categories"])
     loaded.setdefault("seasons", ["2025/2026", "2026/2027", "2027/2028"])
     loaded.setdefault(
         "active_context",
@@ -243,6 +284,7 @@ def load_data():
 
 
 def save_data(data_obj):
+    data_obj["categories"] = sort_categories_by_age(data_obj.get("categories", []))
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(data_obj, f, indent=2, ensure_ascii=False)
 
@@ -739,9 +781,11 @@ with st.sidebar:
             st.rerun()
 
 
-active_cat = data["active_context"].get(
-    "category", data["categories"][0] if data["categories"] else "Under 16 - 2011"
-)
+sorted_categories = sort_categories_by_age(data.get("categories") or ["Under 16 - 2011"])
+active_cat = data["active_context"].get("category", sorted_categories[0])
+if active_cat not in sorted_categories and sorted_categories:
+    active_cat = sorted_categories[0]
+
 active_sea = data["active_context"].get(
     "season", data["seasons"][0] if data["seasons"] else "2026/2027"
 )
@@ -753,16 +797,16 @@ category_sessions = [
 
 
 # ==========================================
-# PAGINA 0: LANDING PAGE FILTRO
+# PAGINA 0: LANDING PAGE FILTRO (ORDINATA PER ETÀ)
 # ==========================================
 if page == "🏠 Home":
     st.title("Mirko Training Center")
-    st.caption("Landing Page di accesso — Seleziona Annata e Stagione prima di entrare.")
+    st.caption("Landing Page di accesso — Seleziona Annata (ordinata per età) e Stagione prima di entrare.")
 
     st.markdown('<div class="neon-box">', unsafe_allow_html=True)
     st.subheader("Filtro Squadra")
 
-    categories_list = data.get("categories") or ["Under 16 - 2011"]
+    categories_list = sorted_categories
     seasons_list = data.get("seasons") or ["2026/2027"]
 
     cat_idx = categories_list.index(active_cat) if active_cat in categories_list else 0
@@ -770,7 +814,7 @@ if page == "🏠 Home":
 
     c1, c2 = st.columns(2)
     with c1:
-        home_category = st.selectbox("Categoria / Annata", categories_list, index=cat_idx)
+        home_category = st.selectbox("Categoria / Annata (ordine per età)", categories_list, index=cat_idx)
     with c2:
         home_season = st.selectbox("Stagione", seasons_list, index=sea_idx)
 
@@ -951,7 +995,6 @@ elif page == "⚡ Generatore Seduta":
         cp = st.session_state["current_plan"]
         plan = cp["plan"]
 
-        # Verifica limite mensile (max 2 volte al mese per esercizio)
         candidate_for_check = {**cp, "category": active_cat}
         overused_list = find_overused_exercises(
             candidate_for_check, data["sessions"], MAX_EXERCISE_PER_MONTH
@@ -1316,24 +1359,27 @@ elif page == "⚙️ Pannello Admin":
         col_cat, col_sea = st.columns(2)
         with col_cat:
             st.markdown('<div class="neon-box">', unsafe_allow_html=True)
-            st.subheader("🏷️ Categorie / Annate")
+            st.subheader("🏷️ Categorie / Annate (ordinate per età)")
             new_cat_name = st.text_input("Nuova categoria", placeholder="es. Under 15 - 2012")
             if st.button("➕ Aggiungi Categoria", use_container_width=True):
                 c_clean = new_cat_name.strip()
                 if c_clean and c_clean not in data["categories"]:
                     data["categories"].append(c_clean)
+                    data["categories"] = sort_categories_by_age(data["categories"])
                     save_data(data)
                     st.success(f"Categoria '{c_clean}' aggiunta.")
                     st.rerun()
 
             del_cat_name = st.selectbox(
                 "Seleziona categoria da eliminare",
-                [""] + list(data.get("categories", [])),
+                [""] + sort_categories_by_age(data.get("categories", [])),
                 key="del_cat_sel",
             )
             if st.button("🗑️ Elimina Categoria", use_container_width=True):
                 if del_cat_name and len(data["categories"]) > 1:
-                    data["categories"] = [c for c in data["categories"] if c != del_cat_name]
+                    data["categories"] = sort_categories_by_age(
+                        [c for c in data["categories"] if c != del_cat_name]
+                    )
                     if data["active_context"].get("category") == del_cat_name:
                         data["active_context"]["category"] = data["categories"][0]
                     save_data(data)
