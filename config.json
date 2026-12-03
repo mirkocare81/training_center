@@ -199,14 +199,15 @@
   "github_token": "",
   "default_present_players": 14,
   "categories": [
+    "Under 8 - 2019",
+    "Under 10 - 2017",
+    "Under 12 - 2015",
     "Under 15 - 2012",
     "Under 16 - 2011",
     "Under 17 - 2010",
     "Under 18 - 2009",
     "Juniores",
-    "Prima Squadra",
-    "Under 12 - 2015",
-    "Under 10 - 2017"
+    "Prima Squadra"
   ],
   "seasons": [
     "2025/2026",
@@ -214,7 +215,7 @@
     "2027/2028"
   ],
   "active_context": {
-    "category": "Under 10 - 2017",
+    "category": "Under 8 - 2019",
     "season": "2026/2027"
   },
   "focus_items": []
