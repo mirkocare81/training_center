@@ -1,0 +1,38 @@
+{
+  "admin_password": "admin",
+  "theme": {
+    "bg_color": "#050508",
+    "box_bg": "#0a0d16",
+    "border_color": "#00d4ff",
+    "glow_intensity": 15,
+    "glow_opacity": 0.45
+  },
+  "session_weights": {
+    "Riscaldamento & Stretching": 15,
+    "Atletica, Forza & Coordinazione": 25,
+    "Esercizi Analitici (Non Competitivi)": 20,
+    "Esercizi Situazionali (Competitivi)": 25,
+    "Partitella Finale": 15
+  },
+  "default_duration_minutes": 90,
+  "objectives": {
+    "Tecnica": [
+      "Controllo orientato e trasmissione",
+      "Conduzione e dribbling 1v1",
+      "Tiro in porta e finalizzazione",
+      "Gioco aereo e colpo di testa"
+    ],
+    "Tattica": [
+      "Costruzione dal basso",
+      "Gegenpressing e riaggressione immediata",
+      "Transizioni offensive rapide",
+      "Fase di non possesso e compattezza tra le linee"
+    ],
+    "Atletica": [
+      "Resistenza aerobica e potenza",
+      "Rapidità e cambi di direzione",
+      "Forza esplosiva e propriocettiva"
+    ]
+  },
+  "sessions": []
+}
