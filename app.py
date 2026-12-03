@@ -33,6 +33,38 @@ CONFIG_FILE = "config.json"
 AUTO_SYNC_INTERVAL_SECONDS = 300  # 5 minuti
 MAX_EXERCISE_PER_MONTH = 2  # Mai più di 2 volte al mese
 
+DEFAULT_EXERCISE_POOL = {
+    "Riscaldamento & Stretching": [
+        "Mobilità articolare dinamica e attivazione neuromuscolare a stazioni",
+        "Rondo 4v1 a due tocchi con mobilità anca e caviglia",
+        "Andature coordinative con palla e allunghi progressivi",
+        "Attivazione core, stabilità bacino e passaggi rasoterra in movimento",
+    ],
+    "Atletica, Forza & Coordinazione": [
+        "Circuito agility con scale, coni, ostacoli bassi e sprint 10m",
+        "Forza funzionale a coppie, balzi monopodalici e cambi di direzione",
+        "Intermittente navetta 15/15 con palla al piede finale",
+        "Potenza aerobica a stazioni con cambi ritmo e decelerazioni controllate",
+    ],
+    "Esercizi Analitici (Non Competitivi)": [
+        "Controllo orientato in avanti, trasmissione e taglio sul tempo",
+        "Guida della palla in slalom, finta di corpo e scarico all'esterno",
+        "Catena di passaggi a triangolo con rotazione e conclusione di prima",
+        "Cross dalla fascia con attacco dell'area su tre zone definite",
+    ],
+    "Esercizi Situazionali (Competitivi)": [
+        "1v1 in corridoio con attacco porticine e transizione immediata",
+        "Possesso palla 4v2+2 jolly con obiettivo verticale su mini-porte",
+        "3v2 con recupero difensivo e conclusione entro 6 secondi",
+        "Situazione 4v4 a tema con pressione sul primo controllo avversario",
+    ],
+    "Partitella Finale": [
+        "Partita a tema 7v7 / 9v9 con gol doppio dopo recupero alto",
+        "Partitella libera a campo ridotto con vincolo di due tocchi in zona centrale",
+        "Partita a tema con transizioni rapide e portieri attivi nella costruzione",
+    ],
+}
+
 
 def get_secret_safe(key, default=""):
     try:
@@ -109,10 +141,14 @@ def normalize_exercise_name(name: str) -> str:
     return re.sub(r"\s+", " ", (name or "").strip().lower())
 
 
-def get_monthly_exercise_counts(sessions: list, category: str, year_month: str) -> dict:
+def get_monthly_exercise_counts(
+    sessions: list, category: str, year_month: str, exclude_session_id: str | None = None
+) -> dict:
     """Conta quante volte ogni esercizio è stato svolto in una data categoria e mese ('YYYY-MM')."""
     counts = {}
     for s in sessions:
+        if exclude_session_id and s.get("id") == exclude_session_id:
+            continue
         if s.get("category") != category:
             continue
         s_date = str(s.get("date", ""))
@@ -137,7 +173,9 @@ def find_overused_exercises(
     if not ym or len(ym) < 7:
         return []
 
-    current_counts = get_monthly_exercise_counts(existing_sessions, cat, ym)
+    current_counts = get_monthly_exercise_counts(
+        existing_sessions, cat, ym, exclude_session_id=candidate_session.get("id")
+    )
     blocchi = (candidate_session.get("plan") or {}).get("blocchi", [])
     overused = []
 
@@ -159,6 +197,56 @@ def find_overused_exercises(
                 }
             )
     return overused
+
+
+def find_same_day_sessions(
+    existing_sessions: list, category: str, date_str: str, exclude_session_id: str | None = None
+) -> list:
+    """Restituisce le altre sedute già presenti nello stesso giorno per la categoria indicata."""
+    target_date = str(date_str)[:10]
+    matches = []
+    for s in existing_sessions:
+        if exclude_session_id and s.get("id") == exclude_session_id:
+            continue
+        if s.get("category") == category and str(s.get("date", ""))[:10] == target_date:
+            matches.append(s)
+    return matches
+
+
+def get_candidate_exercises_for_block(
+    blocco: dict, all_sessions: list, category: str, year_month: str, exclude_session_id: str | None = None
+) -> list:
+    """Costruisce l'elenco di esercizi candidati per la fase del blocco, indicando quelli già fatti nel mese."""
+    fase = (blocco.get("fase") or "").strip()
+    base_list = list(DEFAULT_EXERCISE_POOL.get(fase, []))
+
+    for pool_fase, items in DEFAULT_EXERCISE_POOL.items():
+        if fase and fase.lower() in pool_fase.lower():
+            for it in items:
+                if it not in base_list:
+                    base_list.append(it)
+
+    for s in all_sessions:
+        if s.get("category") != category:
+            continue
+        for b in (s.get("plan") or {}).get("blocchi", []):
+            ex_name = (b.get("nome_esercizio") or "").strip()
+            if ex_name and ex_name not in base_list:
+                if not fase or (b.get("fase") or "").strip().lower() == fase.lower():
+                    base_list.append(ex_name)
+
+    cur_name = (blocco.get("nome_esercizio") or "").strip()
+    if cur_name and cur_name not in base_list:
+        base_list.insert(0, cur_name)
+
+    counts = get_monthly_exercise_counts(
+        all_sessions, category, year_month, exclude_session_id=exclude_session_id
+    )
+    enriched = []
+    for name in base_list:
+        used = counts.get(normalize_exercise_name(name), 0)
+        enriched.append({"name": name, "used_in_month": used, "available": used < MAX_EXERCISE_PER_MONTH})
+    return enriched
 
 
 def adapt_block_to_headcount(blocco: dict, present_players: int) -> dict:
@@ -198,6 +286,27 @@ def apply_headcount_to_session_record(session_rec: dict, present_players: int) -
     plan["blocchi"] = blocchi
     updated["plan"] = plan
     return updated
+
+
+def upsert_session_in_data(data_obj: dict, session_rec: dict) -> dict:
+    """Salva o aggiorna la seduta in data_obj['sessions'] e persiste su disco."""
+    rec = dict(session_rec)
+    if not rec.get("id"):
+        rec["id"] = f"{rec.get('date', 'nodate')}_{int(time.time() * 1000)}"
+    sessions = list(data_obj.get("sessions", []))
+    replaced = False
+    new_sessions = []
+    for s in sessions:
+        if s.get("id") == rec["id"]:
+            new_sessions.append(rec)
+            replaced = True
+        else:
+            new_sessions.append(s)
+    if not replaced:
+        new_sessions.append(rec)
+    data_obj["sessions"] = new_sessions
+    save_data(data_obj)
+    return rec
 
 
 # --- FUNZIONI DI GESTIONE DATI LOCALI & GITHUB ---
@@ -960,7 +1069,7 @@ elif page == "⚡ Generatore Seduta":
             data["default_present_players"] = st.session_state["live_present_players"]
             save_data(data)
 
-            with st.spinner("L'IA sta strutturando esercizi (max 2 volte/mese), carichi e tempistiche..."):
+            with st.spinner("L'IA sta strutturando, salvando e verificando la seduta..."):
                 try:
                     generated_plan = generate_training_session(
                         effective_gemini_key,
@@ -976,8 +1085,16 @@ elif page == "⚡ Generatore Seduta":
                         data["sessions"],
                         session_date.strftime("%Y-%m-%d"),
                     )
-                    st.session_state["current_plan"] = {
-                        "date": session_date.strftime("%Y-%m-%d"),
+                    date_iso = session_date.strftime("%Y-%m-%d")
+                    existing_id = (
+                        st.session_state["current_plan"].get("id")
+                        if "current_plan" in st.session_state
+                        else None
+                    )
+                    draft_record = {
+                        "id": existing_id
+                        or f"{date_iso}_{len(data['sessions']) + 1}_{int(time.time())}",
+                        "date": date_iso,
                         "category": active_cat,
                         "season": active_sea,
                         "present_players": st.session_state["live_present_players"],
@@ -986,15 +1103,37 @@ elif page == "⚡ Generatore Seduta":
                         "focus": final_focus,
                         "duration": duration,
                         "include_match": include_match,
+                        "status": "proposta_ai",
                         "plan": generated_plan,
                     }
+                    saved_rec = upsert_session_in_data(data, draft_record)
+                    st.session_state["current_plan"] = saved_rec
+                    st.toast("💾 Attività generate dall'IA salvate in config.json!", icon="✅")
                 except Exception as e:
                     st.error(f"Errore durante la generazione AI: {e}")
 
     if "current_plan" in st.session_state:
         cp = st.session_state["current_plan"]
         plan = cp["plan"]
+        blocchi = plan.get("blocchi", [])
 
+        # Verifica sedute già presenti nello stesso giorno per l'annata attiva
+        same_day_others = find_same_day_sessions(
+            data["sessions"], active_cat, cp["date"], exclude_session_id=cp.get("id")
+        )
+        if same_day_others:
+            other_labels = ", ".join(
+                [
+                    f"**{x.get('type', 'Seduta')} — {x.get('objective', '')}** ({x.get('status', 'salvata')})"
+                    for x in same_day_others
+                ]
+            )
+            st.warning(
+                f"📅 Attenzione: per **{active_cat}** il **{format_date_it(cp['date'])}** risulta già una seduta nel calendario ({other_labels}). "
+                "Cambia data della seduta o gestisci quella esistente prima di programmarne un'altra."
+            )
+
+        # Verifica limite mensile (max 2 volte al mese per esercizio)
         candidate_for_check = {**cp, "category": active_cat}
         overused_list = find_overused_exercises(
             candidate_for_check, data["sessions"], MAX_EXERCISE_PER_MONTH
@@ -1004,7 +1143,7 @@ elif page == "⚡ Generatore Seduta":
             f"""
         <div class="neon-box">
             <h2>📋 {plan['titolo_seduta']}</h2>
-            <p><strong>Data:</strong> {format_date_it(cp['date'])} | <strong>Annata:</strong> {cp.get('category', active_cat)} | <strong>Stagione:</strong> {cp.get('season', active_sea)} | <strong>Presenti:</strong> {cp.get('present_players', st.session_state['live_present_players'])} | <strong>Tipo:</strong> {cp['type']} | <strong>Durata:</strong> {cp['duration']} min</p>
+            <p><strong>Data:</strong> {format_date_it(cp['date'])} | <strong>Annata:</strong> {cp.get('category', active_cat)} | <strong>Stagione:</strong> {cp.get('season', active_sea)} | <strong>Presenti:</strong> {cp.get('present_players', st.session_state['live_present_players'])} | <strong>Tipo:</strong> {cp['type']} | <strong>Durata:</strong> {cp['duration']} min | <strong>Stato:</strong> {cp.get('status', 'proposta_ai')}</p>
             <p><strong>Obiettivo:</strong> {cp['objective']}</p>
             <p><em>{plan['focus_generale']}</em></p>
         </div>
@@ -1021,10 +1160,107 @@ elif page == "⚡ Generatore Seduta":
             )
             st.warning(
                 f"⚠️ Limite mensile ({MAX_EXERCISE_PER_MONTH} volte/mese) superato per: {msg_items}. "
-                "Rigenera la seduta per sostituire gli esercizi già usati 2 volte nel mese."
+                "Usa il menu a discesa qui sotto per sostituire l'esercizio con uno disponibile."
             )
 
-        for blocco in plan["blocchi"]:
+        # --- MENU A DISCESA PER CAMBIARE UNO DEGLI ESERCIZI ---
+        if blocchi:
+            st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+            st.subheader("🔄 Sostituisci un Esercizio della Seduta Proposta")
+            block_labels = [
+                f"{idx + 1}. {b.get('fase', 'Blocco')} — {b.get('nome_esercizio', '')} ({b.get('durata_minuti', 0)}')"
+                for idx, b in enumerate(blocchi)
+            ]
+            selected_block_idx = st.selectbox(
+                "Scegli l'esercizio da cambiare",
+                options=list(range(len(blocchi))),
+                format_func=lambda i: block_labels[i],
+                key="swap_block_selector",
+            )
+            target_block = blocchi[selected_block_idx]
+            ym_cp = str(cp.get("date", ""))[:7]
+
+            candidates = get_candidate_exercises_for_block(
+                target_block,
+                data["sessions"],
+                active_cat,
+                ym_cp,
+                exclude_session_id=cp.get("id"),
+            )
+            cand_names = [c["name"] for c in candidates] + ["✍️ Inserisci esercizio personalizzato..."]
+            cand_meta = {c["name"]: c["used_in_month"] for c in candidates}
+
+            chosen_replacement = st.selectbox(
+                "Seleziona nuovo esercizio (controllo max 2 volte/mese)",
+                options=cand_names,
+                format_func=lambda opt: (
+                    f"{opt} [già fatto {cand_meta[opt]}/{MAX_EXERCISE_PER_MONTH} volte nel mese]"
+                    if opt in cand_meta
+                    else opt
+                ),
+                key="swap_replacement_selector",
+            )
+
+            custom_replacement_name = ""
+            if chosen_replacement == "✍️ Inserisci esercizio personalizzato...":
+                custom_replacement_name = st.text_input(
+                    "Nome del nuovo esercizio",
+                    placeholder="es. Rondo 5v2 con cambio lato su segnale visivo",
+                    key="swap_custom_name_input",
+                )
+
+            final_replacement_name = (
+                custom_replacement_name.strip()
+                if chosen_replacement == "✍️ Inserisci esercizio personalizzato..."
+                else chosen_replacement
+            )
+
+            if final_replacement_name:
+                counts_map = get_monthly_exercise_counts(
+                    data["sessions"], active_cat, ym_cp, exclude_session_id=cp.get("id")
+                )
+                already_used = counts_map.get(normalize_exercise_name(final_replacement_name), 0)
+                other_same_session = sum(
+                    1
+                    for j, b in enumerate(blocchi)
+                    if j != selected_block_idx
+                    and normalize_exercise_name(b.get("nome_esercizio", ""))
+                    == normalize_exercise_name(final_replacement_name)
+                )
+                projected_uses = already_used + other_same_session + 1
+
+                if projected_uses > MAX_EXERCISE_PER_MONTH:
+                    st.error(
+                        f"⛔ Non selezionabile: **'{final_replacement_name}'** risulterebbe usato **{projected_uses} volte** nel mese {ym_cp} (limite massimo: {MAX_EXERCISE_PER_MONTH})."
+                    )
+                else:
+                    st.success(
+                        f"✅ Disponibile: **'{final_replacement_name}'** sarà a **{projected_uses}/{MAX_EXERCISE_PER_MONTH}** utilizzi nel mese {ym_cp}."
+                    )
+                    if st.button("🔁 Applica e Salva Cambio Esercizio", use_container_width=True):
+                        updated_block = dict(target_block)
+                        updated_block["nome_esercizio"] = final_replacement_name
+                        updated_block["base_descrizione"] = (
+                            f"Esercizio aggiornato per l'obiettivo '{cp['objective']}': {final_replacement_name}."
+                        )
+                        updated_block["base_coaching_points"] = (
+                            f"Mantieni ritmo, qualità esecutiva e attenzione sull'obiettivo '{cp['objective']}'."
+                        )
+                        updated_block = adapt_block_to_headcount(
+                            updated_block, st.session_state["live_present_players"]
+                        )
+
+                        new_blocchi = list(blocchi)
+                        new_blocchi[selected_block_idx] = updated_block
+                        cp_updated = {**cp, "plan": {**plan, "blocchi": new_blocchi}}
+                        saved_cp = upsert_session_in_data(data, cp_updated)
+                        st.session_state["current_plan"] = saved_cp
+                        st.success("✅ Esercizio sostituito e salvato!")
+                        st.rerun()
+
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        for blocco in blocchi:
             st.markdown(
                 f"""
             <div class="neon-box">
@@ -1040,27 +1276,36 @@ elif page == "⚡ Generatore Seduta":
 
         act1, act2 = st.columns(2)
         with act1:
-            if st.button("💾 SALVA SEDUTA NEL CALENDARIO", use_container_width=True):
+            if st.button("✅ CONFERMA E SALVA NEL CALENDARIO", use_container_width=True):
                 cp_to_save = cp.copy()
                 cp_to_save["category"] = active_cat
                 cp_to_save["season"] = active_sea
                 cp_to_save["present_players"] = st.session_state["live_present_players"]
 
+                same_day_conflicts = find_same_day_sessions(
+                    data["sessions"],
+                    active_cat,
+                    cp_to_save["date"],
+                    exclude_session_id=cp_to_save.get("id"),
+                )
                 check_viol = find_overused_exercises(
                     cp_to_save, data["sessions"], MAX_EXERCISE_PER_MONTH
                 )
-                if check_viol:
+
+                if same_day_conflicts:
+                    st.error(
+                        f"⛔ Conferma bloccata: per **{active_cat}** esiste già un'altra seduta programmata il **{format_date_it(cp_to_save['date'])}**."
+                    )
+                elif check_viol:
                     viol_names = ", ".join([v["nome_esercizio"] for v in check_viol])
                     st.error(
-                        f"Salvataggio bloccato: gli esercizi ({viol_names}) supererebbero il limite di {MAX_EXERCISE_PER_MONTH} volte al mese."
+                        f"⛔ Conferma bloccata: gli esercizi ({viol_names}) supererebbero il limite di {MAX_EXERCISE_PER_MONTH} volte al mese."
                     )
                 else:
-                    cp_to_save["id"] = (
-                        f"{cp['date']}_{len(data['sessions']) + 1}_{int(time.time())}"
-                    )
-                    data["sessions"].append(cp_to_save)
-                    save_data(data)
-                    st.success(f"✅ Seduta salvata per {active_cat}!")
+                    cp_to_save["status"] = "programmata"
+                    saved_confirmed = upsert_session_in_data(data, cp_to_save)
+                    st.session_state["current_plan"] = saved_confirmed
+                    st.success(f"✅ Seduta confermata e salvata nel calendario per {active_cat}!")
                     st.rerun()
         with act2:
             pdf_single = build_sessions_pdf(
@@ -1096,10 +1341,11 @@ elif page == "📅 Calendario Allenamenti":
     color_map = {"Tecnica": "#00d4ff", "Tattica": "#3b82f6", "Atletica": "#0ea5e9"}
 
     for s in category_sessions:
+        st_tag = " [BOZZA]" if s.get("status") == "proposta_ai" else ""
         events.append(
             {
                 "id": s["id"],
-                "title": f"[{s['type'][:3].upper()}] {s['objective']} — {s['duration']}m ({s.get('present_players', '-')} pres.)",
+                "title": f"[{s['type'][:3].upper()}]{st_tag} {s['objective']} — {s['duration']}m ({s.get('present_players', '-')} pres.)",
                 "start": s["date"],
                 "end": s["date"],
                 "backgroundColor": color_map.get(s["type"], "#00d4ff"),
@@ -1153,6 +1399,10 @@ elif page == "📅 Calendario Allenamenti":
             if not day_sessions:
                 st.info(f"Nessuna seduta programmata per {active_cat} in questa data.")
             else:
+                if len(day_sessions) > 1:
+                    st.warning(
+                        f"⚠️ Attenzione: sono presenti {len(day_sessions)} sedute per {active_cat} in questa data."
+                    )
                 for ds in day_sessions:
                     cur_pres = int(ds.get("present_players", data.get("default_present_players", 18)))
                     with st.expander(
