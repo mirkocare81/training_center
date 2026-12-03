@@ -23,6 +23,15 @@ st.set_page_config(
 )
 
 CONFIG_FILE = "config.json"
+AUTO_SYNC_INTERVAL_SECONDS = 300  # 5 minuti
+
+
+# --- LETTURA SECRETS OPZIONALI ---
+def get_secret_safe(key, default=""):
+    try:
+        return st.secrets.get(key, default)
+    except Exception:
+        return default
 
 
 # --- FUNZIONI DI GESTIONE DATI LOCALI & GITHUB ---
@@ -31,16 +40,30 @@ def load_data():
         st.error("File config.json non trovato! Crealo nella stessa cartella di app.py.")
         st.stop()
     with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+        loaded = json.load(f)
+
+    # Default sicuri per nuove chiavi
+    loaded.setdefault("admin_password", "admin")
+    loaded.setdefault("gemini_api_key", "")
+    loaded.setdefault("auto_github_sync", False)
+    loaded.setdefault("github_repo", get_secret_safe("GITHUB_REPO", ""))
+    loaded.setdefault("github_branch", get_secret_safe("GITHUB_BRANCH", "main"))
+    loaded.setdefault("github_token", "")
+    loaded.setdefault("sessions", [])
+    loaded.setdefault("objectives", {"Tecnica": [], "Tattica": [], "Atletica": []})
+    return loaded
 
 
-def save_data(data):
+def save_data(data_obj):
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+        json.dump(data_obj, f, indent=2, ensure_ascii=False)
 
 
-def sync_json_to_github(data, token, repo, file_path="config.json", branch="main"):
+def sync_json_to_github(data_obj, token, repo, file_path="config.json", branch="main"):
     """Carica e aggiorna config.json sul repository GitHub tramite REST API."""
+    if not token or not repo:
+        raise ValueError("Token o repository GitHub mancanti.")
+
     api_url = f"https://api.github.com/repos/{repo}/contents/{file_path}"
     headers = {
         "Authorization": f"Bearer {token}",
@@ -49,7 +72,6 @@ def sync_json_to_github(data, token, repo, file_path="config.json", branch="main
         "User-Agent": "Tactical-AI-Coach",
     }
 
-    # 1. Recupera lo SHA attuale del file (se esiste)
     sha = None
     get_req = urllib.request.Request(f"{api_url}?ref={branch}", headers=headers, method="GET")
     try:
@@ -58,14 +80,15 @@ def sync_json_to_github(data, token, repo, file_path="config.json", branch="main
             sha = existing.get("sha")
     except urllib.error.HTTPError as e:
         if e.code != 404:
-            raise RuntimeError(f"Errore lettura GitHub ({e.code}): {e.read().decode('utf-8', errors='ignore')}")
+            raise RuntimeError(
+                f"Errore lettura GitHub ({e.code}): {e.read().decode('utf-8', errors='ignore')}"
+            )
 
-    # 2. Prepara il payload JSON in base64
-    json_str = json.dumps(data, indent=2, ensure_ascii=False)
+    json_str = json.dumps(data_obj, indent=2, ensure_ascii=False)
     content_b64 = base64.b64encode(json_str.encode("utf-8")).decode("utf-8")
 
     payload = {
-        "message": f"Aggiornamento {file_path} da Tactical AI Coach ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
+        "message": f"Auto-sync {file_path} da Tactical AI Coach ({datetime.now().strftime('%Y-%m-%d %H:%M:%S')})",
         "content": content_b64,
         "branch": branch,
     }
@@ -82,10 +105,44 @@ def sync_json_to_github(data, token, repo, file_path="config.json", branch="main
         with urllib.request.urlopen(put_req, timeout=15) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Errore salvataggio GitHub ({e.code}): {e.read().decode('utf-8', errors='ignore')}")
+        raise RuntimeError(
+            f"Errore salvataggio GitHub ({e.code}): {e.read().decode('utf-8', errors='ignore')}"
+        )
 
 
 data = load_data()
+
+effective_gh_token = data.get("github_token") or get_secret_safe("GITHUB_TOKEN", "")
+effective_gh_repo = data.get("github_repo") or get_secret_safe("GITHUB_REPO", "")
+effective_gh_branch = data.get("github_branch") or get_secret_safe("GITHUB_BRANCH", "main")
+effective_gemini_key = data.get("gemini_api_key") or get_secret_safe("GEMINI_API_KEY", "")
+
+
+# --- AUTO-SYNC OGNI 5 MINUTI ---
+if "last_gh_sync_ts" not in st.session_state:
+    st.session_state["last_gh_sync_ts"] = time.time()
+if "last_gh_sync_status" not in st.session_state:
+    st.session_state["last_gh_sync_status"] = "In attesa"
+
+if data.get("auto_github_sync") and effective_gh_token and effective_gh_repo:
+    now_ts = time.time()
+    if now_ts - st.session_state["last_gh_sync_ts"] >= AUTO_SYNC_INTERVAL_SECONDS:
+        try:
+            save_data(data)
+            sync_json_to_github(
+                data,
+                effective_gh_token,
+                effective_gh_repo,
+                CONFIG_FILE,
+                effective_gh_branch,
+            )
+            st.session_state["last_gh_sync_ts"] = now_ts
+            st.session_state["last_gh_sync_status"] = (
+                f"OK ({datetime.now().strftime('%H:%M:%S')})"
+            )
+        except Exception as e:
+            st.session_state["last_gh_sync_ts"] = now_ts
+            st.session_state["last_gh_sync_status"] = f"Errore: {e}"
 
 
 # --- STILE CSS DINAMICO (NEON BLUE GLOW) ---
@@ -163,7 +220,9 @@ apply_custom_css(data["theme"])
 
 
 # --- FUNZIONE GENERAZIONE AI ---
-def generate_training_session(api_key, session_type, objective, total_duration, include_match, weights):
+def generate_training_session(
+    api_key, session_type, objective, total_duration, include_match, weights
+):
     client = genai.Client(api_key=api_key)
 
     active_weights = weights.copy()
@@ -269,21 +328,7 @@ def generate_training_session(api_key, session_type, objective, total_duration, 
     raise last_error
 
 
-# --- LETTURA SECRETS OPZIONALI ---
-def get_secret_safe(key, default=""):
-    try:
-        return st.secrets.get(key, default)
-    except Exception:
-        return default
-
-
-default_api_key = get_secret_safe("GEMINI_API_KEY", "")
-default_gh_token = get_secret_safe("GITHUB_TOKEN", "")
-default_gh_repo = get_secret_safe("GITHUB_REPO", "mirkocare81/training_center")
-default_gh_branch = get_secret_safe("GITHUB_BRANCH", "main")
-
-
-# --- SIDEBAR NAVIGAZIONE, API KEY & GESTIONE JSON ---
+# --- SIDEBAR SOLO NAVIGAZIONE & STATO SINTETICO ---
 with st.sidebar:
     st.markdown("## ⚽ TACTICAL AI")
     st.caption("Match & Training Planner")
@@ -299,70 +344,11 @@ with st.sidebar:
     )
 
     st.divider()
-    api_key = st.text_input(
-        "🔑 Gemini API Key",
-        value=default_api_key,
-        type="password",
-        help="Inserisci la tua API Key di Google AI Studio oppure configurala in st.secrets['GEMINI_API_KEY']",
-    )
-    if not api_key:
-        st.info("Inserisci la Gemini API Key per generare le sedute con l'IA.")
-
-    st.divider()
-    st.markdown("### 💾 Database & JSON")
-
-    # Pulsante principale per aggiornare/salvare il file config.json
-    if st.button("🔄 Aggiorna config.json", use_container_width=True, help="Salva lo stato attuale su config.json e sincronizza su GitHub se configurato"):
-        save_data(data)
-        if default_gh_token and default_gh_repo:
-            try:
-                sync_json_to_github(data, default_gh_token, default_gh_repo, CONFIG_FILE, default_gh_branch)
-                st.success("✅ config.json aggiornato in locale e su GitHub!")
-            except Exception as e:
-                st.warning(f"Salvato in locale, ma errore GitHub: {e}")
-        else:
-            st.success("✅ config.json locale aggiornato!")
-        st.rerun()
-
-    # Download di backup del JSON aggiornato
-    st.download_button(
-        label="📥 Scarica backup .json",
-        data=json.dumps(data, indent=2, ensure_ascii=False),
-        file_name=f"config_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.json",
-        mime="application/json",
-        use_container_width=True,
-    )
-
-    # Opzioni avanzate: ripristino da file .json o credenziali GitHub manuali
-    with st.expander("☁️ Ripristina / Sync GitHub"):
-        uploaded_json = st.file_uploader("Carica file .json", type=["json"], label_visibility="collapsed")
-        if uploaded_json is not None:
-            if st.button("📤 Sovrascrivi da file caricato", use_container_width=True):
-                try:
-                    new_data = json.load(uploaded_json)
-                    if "theme" in new_data and "session_weights" in new_data and "sessions" in new_data:
-                        save_data(new_data)
-                        st.success("✅ Database ripristinato!")
-                        st.rerun()
-                    else:
-                        st.error("Il file JSON non ha la struttura valida di config.json.")
-                except Exception as e:
-                    st.error(f"Errore lettura JSON: {e}")
-
-        gh_repo_input = st.text_input("Repo GitHub (user/repo)", value=default_gh_repo)
-        gh_token_input = st.text_input("GitHub Token", value=default_gh_token, type="password")
-        gh_branch_input = st.text_input("Branch", value=default_gh_branch)
-
-        if st.button("☁️ Forza Push su GitHub", use_container_width=True):
-            if not gh_token_input or not gh_repo_input:
-                st.error("Inserisci Repo e GitHub Token (oppure salvali nei Secrets di Streamlit).")
-            else:
-                try:
-                    save_data(data)
-                    sync_json_to_github(data, gh_token_input, gh_repo_input, CONFIG_FILE, gh_branch_input)
-                    st.success("✅ config.json pushato su GitHub!")
-                except Exception as e:
-                    st.error(f"Errore GitHub: {e}")
+    st.caption(f"Sedute salvate: **{len(data['sessions'])}**")
+    if data.get("auto_github_sync"):
+        st.caption(f"Auto-sync GitHub (5m): **{st.session_state['last_gh_sync_status']}**")
+    else:
+        st.caption("Auto-sync GitHub: **Disattivo**")
 
 
 # ==========================================
@@ -381,10 +367,14 @@ if page == "⚡ Generatore Seduta":
 
         with col2:
             available_objs = data["objectives"].get(session_type, [])
-            selected_obj = st.selectbox("📌 Obiettivo Principale", available_objs + ["+ Nuovo obiettivo..."])
+            selected_obj = st.selectbox(
+                "📌 Obiettivo Principale", available_objs + ["+ Nuovo obiettivo..."]
+            )
             if selected_obj == "+ Nuovo obiettivo...":
                 custom_obj = st.text_input("Scrivi il nuovo obiettivo:")
-                final_obj = custom_obj.strip() if custom_obj and custom_obj.strip() else "Obiettivo Generico"
+                final_obj = (
+                    custom_obj.strip() if custom_obj and custom_obj.strip() else "Obiettivo Generico"
+                )
             else:
                 final_obj = selected_obj
 
@@ -402,17 +392,21 @@ if page == "⚡ Generatore Seduta":
         st.markdown("</div>", unsafe_allow_html=True)
 
     if generate_btn:
-        if not api_key:
-            st.error("⚠️ Inserisci la tua Gemini API Key nella barra laterale prima di generare!")
+        if not effective_gemini_key:
+            st.error(
+                "⚠️ Gemini API Key non impostata! Vai in **⚙️ Pannello Admin** per inserirla oppure configurala nei Secrets."
+            )
         else:
-            if selected_obj == "+ Nuovo obiettivo..." and final_obj not in data["objectives"].get(session_type, []):
+            if selected_obj == "+ Nuovo obiettivo..." and final_obj not in data["objectives"].get(
+                session_type, []
+            ):
                 data["objectives"].setdefault(session_type, []).append(final_obj)
                 save_data(data)
 
             with st.spinner("L'IA sta strutturando esercizi, carichi e tempistiche..."):
                 try:
                     generated_plan = generate_training_session(
-                        api_key,
+                        effective_gemini_key,
                         session_type,
                         final_obj,
                         duration,
@@ -464,7 +458,7 @@ if page == "⚡ Generatore Seduta":
             cp_to_save["id"] = f"{cp['date']}_{len(data['sessions']) + 1}_{int(time.time())}"
             data["sessions"].append(cp_to_save)
             save_data(data)
-            st.success("✅ Seduta salvata nel calendario! Usa il pulsante nella barra laterale per scaricare o sincronizzare il .json.")
+            st.success("✅ Seduta salvata nel calendario e in config.json!")
 
 
 # ==========================================
@@ -539,7 +533,9 @@ elif page == "📅 Calendario Allenamenti":
                             save_data(data)
                             st.rerun()
         else:
-            st.info("👈 Clicca su un giorno o su un evento nel calendario per visualizzare la scheda di allenamento.")
+            st.info(
+                "👈 Clicca su un giorno o su un evento nel calendario per visualizzare la scheda di allenamento."
+            )
         st.markdown("</div>", unsafe_allow_html=True)
 
 
@@ -629,17 +625,24 @@ elif page == "⚙️ Pannello Admin":
 
     if not st.session_state["admin_auth"]:
         st.markdown('<div class="neon-box">', unsafe_allow_html=True)
-        pwd = st.text_input("Inserisci Password Amministratore (default: admin)", type="password")
+        pwd = st.text_input("Inserisci PIN / Password Amministratore", type="password")
         if st.button("Accedi"):
             if pwd == data["admin_password"]:
                 st.session_state["admin_auth"] = True
                 st.rerun()
             else:
-                st.error("Password errata.")
+                st.error("PIN / Password errata.")
         st.markdown("</div>", unsafe_allow_html=True)
     else:
+        col_top_btn, _ = st.columns([1, 3])
+        with col_top_btn:
+            if st.button("🔒 Blocca Pannello Admin"):
+                st.session_state["admin_auth"] = False
+                st.rerun()
+
         col_w, col_g = st.columns(2)
 
+        # 1. PESI PERCENTUALI ATTIVITÀ
         with col_w:
             st.markdown('<div class="neon-box">', unsafe_allow_html=True)
             st.subheader("⚖️ Peso Percentuale Attività per Seduta")
@@ -666,6 +669,7 @@ elif page == "⚙️ Pannello Admin":
             )
             st.markdown("</div>", unsafe_allow_html=True)
 
+        # 2. IMPOSTAZIONI GRAFICHE & GLOW
         with col_g:
             st.markdown('<div class="neon-box">', unsafe_allow_html=True)
             st.subheader("🎨 Effetti Grafici & Neon Glow")
@@ -673,7 +677,9 @@ elif page == "⚙️ Pannello Admin":
             new_border = st.color_picker("Colore Bordo e Glow", data["theme"]["border_color"])
             new_bg = st.color_picker("Colore Sfondo Principale", data["theme"]["bg_color"])
             new_box_bg = st.color_picker("Colore Sfondo Box", data["theme"]["box_bg"])
-            new_glow_int = st.slider("Raggio Glow (px)", 0, 40, int(data["theme"]["glow_intensity"]))
+            new_glow_int = st.slider(
+                "Raggio Glow (px)", 0, 40, int(data["theme"]["glow_intensity"])
+            )
             new_glow_op = st.slider(
                 "Intensità Luminosa Glow",
                 0.0,
@@ -681,10 +687,134 @@ elif page == "⚙️ Pannello Admin":
                 float(data["theme"]["glow_opacity"]),
                 step=0.05,
             )
-
-            new_pwd = st.text_input("Cambia Password Admin", value=data["admin_password"], type="password")
             st.markdown("</div>", unsafe_allow_html=True)
 
+        # 3. SICUREZZA (CAMBIO PIN) & CHIAVE API GEMINI
+        col_sec, col_api = st.columns(2)
+
+        with col_sec:
+            st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+            st.subheader("🔐 Sicurezza & Cambio PIN")
+            current_pin_check = st.text_input("PIN attuale", type="password", key="cur_pin")
+            new_pin = st.text_input("Nuovo PIN / Password", type="password", key="new_pin")
+            confirm_pin = st.text_input("Conferma Nuovo PIN", type="password", key="conf_pin")
+
+            if st.button("🔑 Aggiorna PIN Admin", use_container_width=True):
+                if current_pin_check != data["admin_password"]:
+                    st.error("Il PIN attuale non corrisponde.")
+                elif not new_pin.strip():
+                    st.error("Inserisci un nuovo PIN non vuoto.")
+                elif new_pin != confirm_pin:
+                    st.error("La conferma del nuovo PIN non coincide.")
+                else:
+                    data["admin_password"] = new_pin.strip()
+                    save_data(data)
+                    st.success("✅ PIN amministratore aggiornato e salvato in config.json!")
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        with col_api:
+            st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+            st.subheader("🔑 Chiave API Gemini")
+            new_gemini_key = st.text_input(
+                "Gemini API Key",
+                value=data.get("gemini_api_key", ""),
+                type="password",
+                help="Salvata in config.json (oppure usa GEMINI_API_KEY in st.secrets)",
+            )
+            if get_secret_safe("GEMINI_API_KEY", ""):
+                st.caption("ℹ️ È presente anche una chiave in `st.secrets['GEMINI_API_KEY']` come fallback.")
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        # 4. GESTIONE JSON & SINCRONIZZAZIONE GITHUB (OGNI 5 MINUTI)
+        st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+        st.subheader("💾 Gestione File JSON & Push Automatico GitHub (ogni 5 min)")
+
+        gcol1, gcol2, gcol3 = st.columns(3)
+        with gcol1:
+            new_gh_repo = st.text_input(
+                "Repository GitHub (utente/repo)",
+                value=data.get("github_repo", ""),
+                placeholder="es. mirkocare81/training_center",
+            )
+        with gcol2:
+            new_gh_branch = st.text_input(
+                "Branch GitHub",
+                value=data.get("github_branch", "main"),
+            )
+        with gcol3:
+            new_gh_token = st.text_input(
+                "GitHub Personal Access Token",
+                value=data.get("github_token", ""),
+                type="password",
+                help="Necessario per scrivere su GitHub (oppure usa GITHUB_TOKEN in st.secrets)",
+            )
+
+        new_auto_sync = st.checkbox(
+            "⏱️ Abilita push automatico su GitHub ogni 5 minuti",
+            value=bool(data.get("auto_github_sync", False)),
+        )
+
+        bcol1, bcol2, bcol3 = st.columns(3)
+        with bcol1:
+            if st.button("🔄 Aggiorna config.json ora", use_container_width=True):
+                data["gemini_api_key"] = new_gemini_key.strip()
+                data["github_repo"] = new_gh_repo.strip()
+                data["github_branch"] = new_gh_branch.strip() or "main"
+                data["github_token"] = new_gh_token.strip()
+                data["auto_github_sync"] = new_auto_sync
+                save_data(data)
+
+                tok = data["github_token"] or get_secret_safe("GITHUB_TOKEN", "")
+                rep = data["github_repo"] or get_secret_safe("GITHUB_REPO", "")
+                br = data["github_branch"] or "main"
+
+                if tok and rep:
+                    try:
+                        sync_json_to_github(data, tok, rep, CONFIG_FILE, br)
+                        st.session_state["last_gh_sync_ts"] = time.time()
+                        st.session_state["last_gh_sync_status"] = (
+                            f"OK ({datetime.now().strftime('%H:%M:%S')})"
+                        )
+                        st.success("✅ config.json salvato in locale e pushato su GitHub!")
+                    except Exception as e:
+                        st.error(f"Salvato in locale, ma errore GitHub: {e}")
+                else:
+                    st.success("✅ config.json locale aggiornato!")
+
+        with bcol2:
+            st.download_button(
+                label="📥 Scarica backup config.json",
+                data=json.dumps(data, indent=2, ensure_ascii=False),
+                file_name=f"config_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.json",
+                mime="application/json",
+                use_container_width=True,
+            )
+
+        with bcol3:
+            uploaded_json = st.file_uploader(
+                "Carica file .json", type=["json"], label_visibility="collapsed"
+            )
+            if uploaded_json is not None and st.button(
+                "📤 Ripristina da .json", use_container_width=True
+            ):
+                try:
+                    restored = json.load(uploaded_json)
+                    if (
+                        "theme" in restored
+                        and "session_weights" in restored
+                        and "sessions" in restored
+                    ):
+                        save_data(restored)
+                        st.success("✅ Database ripristinato da file .json!")
+                        st.rerun()
+                    else:
+                        st.error("File .json non valido per questa applicazione.")
+                except Exception as e:
+                    st.error(f"Errore lettura JSON: {e}")
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # 5. GESTIONE LIBRERIA OBIETTIVI
         st.markdown('<div class="neon-box">', unsafe_allow_html=True)
         st.subheader("📚 Gestione Libreria Obiettivi")
         obj_cat = st.selectbox("Categoria da modificare", ["Tecnica", "Tattica", "Atletica"])
@@ -703,9 +833,15 @@ elif page == "⚙️ Pannello Admin":
             data["theme"]["box_bg"] = new_box_bg
             data["theme"]["glow_intensity"] = new_glow_int
             data["theme"]["glow_opacity"] = new_glow_op
-            data["admin_password"] = new_pwd
-            data["objectives"][obj_cat] = [line.strip() for line in objs_text.split("\n") if line.strip()]
+            data["gemini_api_key"] = new_gemini_key.strip()
+            data["github_repo"] = new_gh_repo.strip()
+            data["github_branch"] = new_gh_branch.strip() or "main"
+            data["github_token"] = new_gh_token.strip()
+            data["auto_github_sync"] = new_auto_sync
+            data["objectives"][obj_cat] = [
+                line.strip() for line in objs_text.split("\n") if line.strip()
+            ]
 
             save_data(data)
-            st.success("✅ Impostazioni salvate! Ricaricamento tema in corso...")
+            st.success("✅ Tutte le impostazioni salvate in config.json!")
             st.rerun()
