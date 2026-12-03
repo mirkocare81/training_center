@@ -1,6 +1,9 @@
+import base64
 import json
 import os
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 
 import pandas as pd
@@ -22,7 +25,7 @@ st.set_page_config(
 CONFIG_FILE = "config.json"
 
 
-# --- FUNZIONI DI GESTIONE DATI ---
+# --- FUNZIONI DI GESTIONE DATI LOCALI & GITHUB ---
 def load_data():
     if not os.path.exists(CONFIG_FILE):
         st.error("File config.json non trovato! Crealo nella stessa cartella di app.py.")
@@ -34,6 +37,52 @@ def load_data():
 def save_data(data):
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def sync_json_to_github(data, token, repo, file_path="config.json", branch="main"):
+    """Carica e aggiorna config.json sul repository GitHub tramite REST API."""
+    api_url = f"https://api.github.com/repos/{repo}/contents/{file_path}"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "Tactical-AI-Coach",
+    }
+
+    # 1. Recupera lo SHA attuale del file (se esiste)
+    sha = None
+    get_req = urllib.request.Request(f"{api_url}?ref={branch}", headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(get_req, timeout=15) as resp:
+            existing = json.loads(resp.read().decode("utf-8"))
+            sha = existing.get("sha")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise RuntimeError(f"Errore lettura GitHub ({e.code}): {e.read().decode('utf-8', errors='ignore')}")
+
+    # 2. Prepara il payload JSON in base64
+    json_str = json.dumps(data, indent=2, ensure_ascii=False)
+    content_b64 = base64.b64encode(json_str.encode("utf-8")).decode("utf-8")
+
+    payload = {
+        "message": f"Aggiornamento {file_path} da Tactical AI Coach ({datetime.now().strftime('%Y-%m-%d %H:%M')})",
+        "content": content_b64,
+        "branch": branch,
+    }
+    if sha:
+        payload["sha"] = sha
+
+    put_req = urllib.request.Request(
+        api_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={**headers, "Content-Type": "application/json"},
+        method="PUT",
+    )
+    try:
+        with urllib.request.urlopen(put_req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Errore salvataggio GitHub ({e.code}): {e.read().decode('utf-8', errors='ignore')}")
 
 
 data = load_data()
@@ -80,7 +129,7 @@ def apply_custom_css(theme):
             text-shadow: 0 0 10px {rgba_glow};
         }}
 
-        .stButton > button {{
+        .stButton > button, .stDownloadButton > button {{
             background-color: transparent;
             color: {border};
             border: 1.5px solid {border};
@@ -89,7 +138,7 @@ def apply_custom_css(theme):
             font-weight: 600;
             transition: 0.2s;
         }}
-        .stButton > button:hover {{
+        .stButton > button:hover, .stDownloadButton > button:hover {{
             background-color: {border};
             color: #000000;
             box-shadow: 0 0 18px {rgba_glow};
@@ -123,7 +172,11 @@ def generate_training_session(api_key, session_type, objective, total_duration, 
 
     total_w = sum(active_weights.values())
     if total_w <= 0:
-        active_weights = {"Riscaldamento & Stretching": 20, "Atletica, Forza & Coordinazione": 40, "Esercizi Analitici (Non Competitivi)": 40}
+        active_weights = {
+            "Riscaldamento & Stretching": 20,
+            "Atletica, Forza & Coordinazione": 40,
+            "Esercizi Analitici (Non Competitivi)": 40,
+        }
         total_w = sum(active_weights.values())
 
     minutes_breakdown = {
@@ -216,13 +269,21 @@ def generate_training_session(api_key, session_type, objective, total_duration, 
     raise last_error
 
 
-# --- SIDEBAR NAVIGAZIONE & API KEY ---
-default_api_key = ""
-try:
-    default_api_key = st.secrets.get("GEMINI_API_KEY", "")
-except Exception:
-    default_api_key = ""
+# --- LETTURA SECRETS OPZIONALI ---
+def get_secret_safe(key, default=""):
+    try:
+        return st.secrets.get(key, default)
+    except Exception:
+        return default
 
+
+default_api_key = get_secret_safe("GEMINI_API_KEY", "")
+default_gh_token = get_secret_safe("GITHUB_TOKEN", "")
+default_gh_repo = get_secret_safe("GITHUB_REPO", "mirkocare81/training_center")
+default_gh_branch = get_secret_safe("GITHUB_BRANCH", "main")
+
+
+# --- SIDEBAR NAVIGAZIONE, API KEY & GESTIONE JSON ---
 with st.sidebar:
     st.markdown("## ⚽ TACTICAL AI")
     st.caption("Match & Training Planner")
@@ -246,6 +307,62 @@ with st.sidebar:
     )
     if not api_key:
         st.info("Inserisci la Gemini API Key per generare le sedute con l'IA.")
+
+    st.divider()
+    st.markdown("### 💾 Database & JSON")
+
+    # Pulsante principale per aggiornare/salvare il file config.json
+    if st.button("🔄 Aggiorna config.json", use_container_width=True, help="Salva lo stato attuale su config.json e sincronizza su GitHub se configurato"):
+        save_data(data)
+        if default_gh_token and default_gh_repo:
+            try:
+                sync_json_to_github(data, default_gh_token, default_gh_repo, CONFIG_FILE, default_gh_branch)
+                st.success("✅ config.json aggiornato in locale e su GitHub!")
+            except Exception as e:
+                st.warning(f"Salvato in locale, ma errore GitHub: {e}")
+        else:
+            st.success("✅ config.json locale aggiornato!")
+        st.rerun()
+
+    # Download di backup del JSON aggiornato
+    st.download_button(
+        label="📥 Scarica backup .json",
+        data=json.dumps(data, indent=2, ensure_ascii=False),
+        file_name=f"config_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.json",
+        mime="application/json",
+        use_container_width=True,
+    )
+
+    # Opzioni avanzate: ripristino da file .json o credenziali GitHub manuali
+    with st.expander("☁️ Ripristina / Sync GitHub"):
+        uploaded_json = st.file_uploader("Carica file .json", type=["json"], label_visibility="collapsed")
+        if uploaded_json is not None:
+            if st.button("📤 Sovrascrivi da file caricato", use_container_width=True):
+                try:
+                    new_data = json.load(uploaded_json)
+                    if "theme" in new_data and "session_weights" in new_data and "sessions" in new_data:
+                        save_data(new_data)
+                        st.success("✅ Database ripristinato!")
+                        st.rerun()
+                    else:
+                        st.error("Il file JSON non ha la struttura valida di config.json.")
+                except Exception as e:
+                    st.error(f"Errore lettura JSON: {e}")
+
+        gh_repo_input = st.text_input("Repo GitHub (user/repo)", value=default_gh_repo)
+        gh_token_input = st.text_input("GitHub Token", value=default_gh_token, type="password")
+        gh_branch_input = st.text_input("Branch", value=default_gh_branch)
+
+        if st.button("☁️ Forza Push su GitHub", use_container_width=True):
+            if not gh_token_input or not gh_repo_input:
+                st.error("Inserisci Repo e GitHub Token (oppure salvali nei Secrets di Streamlit).")
+            else:
+                try:
+                    save_data(data)
+                    sync_json_to_github(data, gh_token_input, gh_repo_input, CONFIG_FILE, gh_branch_input)
+                    st.success("✅ config.json pushato su GitHub!")
+                except Exception as e:
+                    st.error(f"Errore GitHub: {e}")
 
 
 # ==========================================
@@ -347,7 +464,7 @@ if page == "⚡ Generatore Seduta":
             cp_to_save["id"] = f"{cp['date']}_{len(data['sessions']) + 1}_{int(time.time())}"
             data["sessions"].append(cp_to_save)
             save_data(data)
-            st.success("✅ Seduta salvata con successo nel calendario e nello storico!")
+            st.success("✅ Seduta salvata nel calendario! Usa il pulsante nella barra laterale per scaricare o sincronizzare il .json.")
 
 
 # ==========================================
