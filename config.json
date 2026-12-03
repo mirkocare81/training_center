@@ -39,5 +39,24 @@
   "auto_github_sync": true,
   "github_repo": "mirkocare81/training_center",
   "github_branch": "main",
-  "github_token": ""
+  "github_token": "",
+  "default_present_players": 18,
+  "categories": [
+    "Under 15 - 2012",
+    "Under 16 - 2011",
+    "Under 17 - 2010",
+    "Under 18 - 2009",
+    "Juniores",
+    "Prima Squadra"
+  ],
+  "seasons": [
+    "2025/2026",
+    "2026/2027",
+    "2027/2028"
+  ],
+  "active_context": {
+    "category": "Under 15 - 2012",
+    "season": "2026/2027"
+  },
+  "focus_items": []
 }
