@@ -31,6 +31,7 @@ st.set_page_config(
 
 CONFIG_FILE = "config.json"
 AUTO_SYNC_INTERVAL_SECONDS = 300  # 5 minuti
+MAX_EXERCISE_PER_MONTH = 2  # Mai più di 2 volte al mese
 
 
 def get_secret_safe(key, default=""):
@@ -62,6 +63,62 @@ def format_date_it(date_str: str) -> str:
         return dt.strftime("%d/%m/%Y")
     except Exception:
         return date_str
+
+
+def normalize_exercise_name(name: str) -> str:
+    return re.sub(r"\s+", " ", (name or "").strip().lower())
+
+
+def get_monthly_exercise_counts(sessions: list, category: str, year_month: str) -> dict:
+    """Conta quante volte ogni esercizio è stato svolto in una data categoria e mese ('YYYY-MM')."""
+    counts = {}
+    for s in sessions:
+        if s.get("category") != category:
+            continue
+        s_date = str(s.get("date", ""))
+        if not s_date.startswith(year_month):
+            continue
+        blocchi = (s.get("plan") or {}).get("blocchi", [])
+        seen_in_session = set()
+        for b in blocchi:
+            norm = normalize_exercise_name(b.get("nome_esercizio", ""))
+            if norm and norm not in seen_in_session:
+                seen_in_session.add(norm)
+                counts[norm] = counts.get(norm, 0) + 1
+    return counts
+
+
+def find_overused_exercises(
+    candidate_session: dict, existing_sessions: list, max_per_month: int = MAX_EXERCISE_PER_MONTH
+) -> list:
+    """Restituisce l'elenco di esercizi che supererebbero max_per_month utilizzi nello stesso mese."""
+    cat = candidate_session.get("category", "")
+    ym = str(candidate_session.get("date", ""))[:7]
+    if not ym or len(ym) < 7:
+        return []
+
+    current_counts = get_monthly_exercise_counts(existing_sessions, cat, ym)
+    blocchi = (candidate_session.get("plan") or {}).get("blocchi", [])
+    overused = []
+
+    session_seen = {}
+    for b in blocchi:
+        raw_name = (b.get("nome_esercizio") or "").strip()
+        norm = normalize_exercise_name(raw_name)
+        if not norm:
+            continue
+        session_seen[norm] = session_seen.get(norm, 0) + 1
+        projected_total = current_counts.get(norm, 0) + session_seen[norm]
+        if projected_total > max_per_month:
+            overused.append(
+                {
+                    "nome_esercizio": raw_name,
+                    "gia_svolti_mese": current_counts.get(norm, 0),
+                    "totale_previsto": projected_total,
+                    "limite": max_per_month,
+                }
+            )
+    return overused
 
 
 def adapt_block_to_headcount(blocco: dict, present_players: int) -> dict:
@@ -381,7 +438,7 @@ if data.get("auto_github_sync") and effective_gh_token and effective_gh_repo:
             st.session_state["last_gh_sync_status"] = f"Errore: {e}"
 
 
-# --- STILE CSS DINAMICO (NEON BLUE GLOW) ---
+# --- STILE CSS DINAMICO (NEON BLUE GLOW + CALENDARIO A CAPO) ---
 def apply_custom_css(theme):
     bg = theme["bg_color"]
     box_bg = theme["box_bg"]
@@ -447,6 +504,33 @@ def apply_custom_css(theme):
             font-weight: bold;
             float: right;
         }}
+
+        /* Adattamento e a-capo completo delle scritte nelle caselle del calendario */
+        .fc .fc-daygrid-event,
+        .fc .fc-event {{
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            height: auto !important;
+            line-height: 1.25 !important;
+            padding: 4px 6px !important;
+            margin-bottom: 3px !important;
+            border-radius: 6px !important;
+        }}
+        .fc .fc-event-title,
+        .fc .fc-event-main,
+        .fc .fc-daygrid-event-harness,
+        .fc .fc-list-event-title a {{
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            word-break: break-word !important;
+            overflow-wrap: anywhere !important;
+            display: block !important;
+        }}
+        .fc .fc-daygrid-day-frame {{
+            min-height: 92px !important;
+        }}
     </style>
     """
     st.markdown(css, unsafe_allow_html=True)
@@ -455,7 +539,7 @@ def apply_custom_css(theme):
 apply_custom_css(data["theme"])
 
 
-# --- FUNZIONE GENERAZIONE AI ---
+# --- FUNZIONE GENERAZIONE AI CON CONTROLLO MAX 2 VOLTE / MESE ---
 def generate_training_session(
     api_key,
     session_type,
@@ -467,9 +551,21 @@ def generate_training_session(
     total_duration,
     include_match,
     weights,
+    existing_sessions,
+    session_date_str,
 ):
     client = genai.Client(api_key=api_key)
     age_profile = infer_age_from_category(category)
+    ym = str(session_date_str)[:7]
+    monthly_counts = get_monthly_exercise_counts(existing_sessions, category, ym)
+    forbidden_exercises = [
+        name for name, cnt in monthly_counts.items() if cnt >= MAX_EXERCISE_PER_MONTH
+    ]
+    caution_exercises = [
+        f"{name} (già svolto {cnt}/{MAX_EXERCISE_PER_MONTH} volte nel mese)"
+        for name, cnt in monthly_counts.items()
+        if 0 < cnt < MAX_EXERCISE_PER_MONTH
+    ]
 
     active_weights = weights.copy()
     if not include_match:
@@ -496,8 +592,16 @@ def generate_training_session(
     - Categoria / Annata: {category}
     - Fascia d'età stimata dei giocatori: {age_profile}
     - Stagione sportiva: {season}
+    - Mese di riferimento seduta: {ym}
     - Numero di giocatori presenti oggi: {present_players}
     Dimensiona gruppi, spazi, recuperi, rotazioni e intensità su {present_players} giocatori presenti e sull'età {age_profile}.
+
+    REGOLA ANTI-RIPETIZIONE MENSILE (MASSIMO {MAX_EXERCISE_PER_MONTH} VOLTE AL MESE PER ESERCIZIO):
+    - Nessun esercizio (nome_esercizio) può essere ripetuto più di {MAX_EXERCISE_PER_MONTH} volte nello stesso mese ({ym}) per la categoria {category}, né duplicato all'interno della stessa seduta.
+    - Esercizi già svolti {MAX_EXERCISE_PER_MONTH} volte nel mese {ym} (VIETATI, non usarli):
+      {json.dumps(forbidden_exercises, ensure_ascii=False) if forbidden_exercises else "Nessuno"}
+    - Esercizi già svolti 1 volta nel mese {ym} (usabili al massimo ancora 1 sola volta):
+      {json.dumps(caution_exercises, ensure_ascii=False) if caution_exercises else "Nessuno"}
 
     PARAMETRI SEDUTA:
     - Tipologia seduta: {session_type}
@@ -671,7 +775,9 @@ if page == "🏠 Home":
         home_season = st.selectbox("Stagione", seasons_list, index=sea_idx)
 
     age_info = infer_age_from_category(home_category)
-    st.info(f"Età stimata per l'IA: **{age_info}** — Verranno mostrate solo le sedute di **{home_category}**.")
+    st.info(
+        f"Età stimata per l'IA: **{age_info}** — Verranno mostrate solo le sedute di **{home_category}**."
+    )
 
     if st.button("VAI ALL'ALLENAMENTO", use_container_width=True):
         data["active_context"]["category"] = home_category
@@ -785,7 +891,6 @@ elif page == "⚡ Generatore Seduta":
             )
             st.session_state["live_present_players"] = int(present_count)
 
-        # Aggiornamento in tempo reale della seduta già generata a schermo
         if "current_plan" in st.session_state:
             st.session_state["current_plan"] = apply_headcount_to_session_record(
                 st.session_state["current_plan"], st.session_state["live_present_players"]
@@ -811,7 +916,7 @@ elif page == "⚡ Generatore Seduta":
             data["default_present_players"] = st.session_state["live_present_players"]
             save_data(data)
 
-            with st.spinner("L'IA sta strutturando esercizi, carichi e tempistiche..."):
+            with st.spinner("L'IA sta strutturando esercizi (max 2 volte/mese), carichi e tempistiche..."):
                 try:
                     generated_plan = generate_training_session(
                         effective_gemini_key,
@@ -824,6 +929,8 @@ elif page == "⚡ Generatore Seduta":
                         duration,
                         include_match,
                         data["session_weights"],
+                        data["sessions"],
+                        session_date.strftime("%Y-%m-%d"),
                     )
                     st.session_state["current_plan"] = {
                         "date": session_date.strftime("%Y-%m-%d"),
@@ -844,6 +951,12 @@ elif page == "⚡ Generatore Seduta":
         cp = st.session_state["current_plan"]
         plan = cp["plan"]
 
+        # Verifica limite mensile (max 2 volte al mese per esercizio)
+        candidate_for_check = {**cp, "category": active_cat}
+        overused_list = find_overused_exercises(
+            candidate_for_check, data["sessions"], MAX_EXERCISE_PER_MONTH
+        )
+
         st.markdown(
             f"""
         <div class="neon-box">
@@ -855,6 +968,18 @@ elif page == "⚡ Generatore Seduta":
         """,
             unsafe_allow_html=True,
         )
+
+        if overused_list:
+            msg_items = ", ".join(
+                [
+                    f"**{item['nome_esercizio']}** ({item['gia_svolti_mese']}/{item['limite']} già svolti nel mese)"
+                    for item in overused_list
+                ]
+            )
+            st.warning(
+                f"⚠️ Limite mensile ({MAX_EXERCISE_PER_MONTH} volte/mese) superato per: {msg_items}. "
+                "Rigenera la seduta per sostituire gli esercizi già usati 2 volte nel mese."
+            )
 
         for blocco in plan["blocchi"]:
             st.markdown(
@@ -877,13 +1002,27 @@ elif page == "⚡ Generatore Seduta":
                 cp_to_save["category"] = active_cat
                 cp_to_save["season"] = active_sea
                 cp_to_save["present_players"] = st.session_state["live_present_players"]
-                cp_to_save["id"] = f"{cp['date']}_{len(data['sessions']) + 1}_{int(time.time())}"
-                data["sessions"].append(cp_to_save)
-                save_data(data)
-                st.success(f"✅ Seduta salvata per {active_cat}!")
-                st.rerun()
+
+                check_viol = find_overused_exercises(
+                    cp_to_save, data["sessions"], MAX_EXERCISE_PER_MONTH
+                )
+                if check_viol:
+                    viol_names = ", ".join([v["nome_esercizio"] for v in check_viol])
+                    st.error(
+                        f"Salvataggio bloccato: gli esercizi ({viol_names}) supererebbero il limite di {MAX_EXERCISE_PER_MONTH} volte al mese."
+                    )
+                else:
+                    cp_to_save["id"] = (
+                        f"{cp['date']}_{len(data['sessions']) + 1}_{int(time.time())}"
+                    )
+                    data["sessions"].append(cp_to_save)
+                    save_data(data)
+                    st.success(f"✅ Seduta salvata per {active_cat}!")
+                    st.rerun()
         with act2:
-            pdf_single = build_sessions_pdf([cp], title_banner=f"MIRKO TRAINING CENTER - {active_cat}")
+            pdf_single = build_sessions_pdf(
+                [cp], title_banner=f"MIRKO TRAINING CENTER - {active_cat}"
+            )
             st.download_button(
                 label="📄 SCARICA SEDUTA IN PDF",
                 data=pdf_single,
@@ -917,7 +1056,7 @@ elif page == "📅 Calendario Allenamenti":
         events.append(
             {
                 "id": s["id"],
-                "title": f"[{s['type'][:3].upper()}] {s['objective']} ({s.get('present_players', '-')} pres.)",
+                "title": f"[{s['type'][:3].upper()}] {s['objective']} — {s['duration']}m ({s.get('present_players', '-')} pres.)",
                 "start": s["date"],
                 "end": s["date"],
                 "backgroundColor": color_map.get(s["type"], "#00d4ff"),
@@ -931,6 +1070,8 @@ elif page == "📅 Calendario Allenamenti":
         "firstDay": 1,
         "editable": False,
         "selectable": True,
+        "dayMaxEventRows": False,
+        "eventDisplay": "block",
         "headerToolbar": {
             "left": "today prev,next",
             "center": "title",
@@ -945,7 +1086,7 @@ elif page == "📅 Calendario Allenamenti":
         "initialView": "dayGridMonth",
     }
 
-    col_cal, col_det = st.columns([1.3, 1])
+    col_cal, col_det = st.columns([1.35, 1])
 
     with col_cal:
         st.markdown('<div class="neon-box">', unsafe_allow_html=True)
