@@ -1,10 +1,12 @@
 import base64
+import io
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
 import plotly.express as px
@@ -12,11 +14,15 @@ import streamlit as st
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from streamlit_calendar import calendar
 
 # --- CONFIGURAZIONE PAGINA ---
 st.set_page_config(
-    page_title="Tactical AI Coach",
+    page_title="Mirko Training Center",
     page_icon="⚽",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -26,12 +32,36 @@ CONFIG_FILE = "config.json"
 AUTO_SYNC_INTERVAL_SECONDS = 300  # 5 minuti
 
 
-# --- LETTURA SECRETS OPZIONALI ---
 def get_secret_safe(key, default=""):
     try:
         return st.secrets.get(key, default)
     except Exception:
         return default
+
+
+def infer_age_from_category(category_label: str) -> str:
+    """Stima l'età dei giocatori dalla categoria (es. 'Under 16 - 2011' -> '15-16 anni (Under 16 - 2011)')."""
+    if not category_label:
+        return "età giovanile/agonistica non specificata"
+    m_under = re.search(r"under\s*(\d+)", category_label, re.IGNORECASE)
+    if m_under:
+        u_num = int(m_under.group(1))
+        age_min = max(6, u_num - 1)
+        return f"{age_min}-{u_num} anni ({category_label})"
+    m_year = re.search(r"\b(19\d\d|20\d\d)\b", category_label)
+    if m_year:
+        birth_year = int(m_year.group(1))
+        est_age = max(6, datetime.now().year - birth_year)
+        return f"circa {est_age} anni, annata {birth_year} ({category_label})"
+    return category_label
+
+
+def format_date_it(date_str: str) -> str:
+    try:
+        dt = datetime.strptime(date_str[:10], "%Y-%m-%d")
+        return dt.strftime("%d/%m/%Y")
+    except Exception:
+        return date_str
 
 
 # --- FUNZIONI DI GESTIONE DATI LOCALI & GITHUB ---
@@ -42,15 +72,76 @@ def load_data():
     with open(CONFIG_FILE, "r", encoding="utf-8") as f:
         loaded = json.load(f)
 
-    # Default sicuri per nuove chiavi
     loaded.setdefault("admin_password", "admin")
     loaded.setdefault("gemini_api_key", "")
     loaded.setdefault("auto_github_sync", False)
     loaded.setdefault("github_repo", get_secret_safe("GITHUB_REPO", ""))
     loaded.setdefault("github_branch", get_secret_safe("GITHUB_BRANCH", "main"))
     loaded.setdefault("github_token", "")
+    loaded.setdefault("default_duration_minutes", 90)
+    loaded.setdefault(
+        "theme",
+        {
+            "bg_color": "#050508",
+            "box_bg": "#0a0d16",
+            "border_color": "#00d4ff",
+            "glow_intensity": 15,
+            "glow_opacity": 0.45,
+        },
+    )
+    loaded.setdefault(
+        "session_weights",
+        {
+            "Riscaldamento & Stretching": 15,
+            "Atletica, Forza & Coordinazione": 25,
+            "Esercizi Analitici (Non Competitivi)": 20,
+            "Esercizi Situazionali (Competitivi)": 25,
+            "Partitella Finale": 15,
+        },
+    )
+    loaded.setdefault(
+        "categories",
+        [
+            "Under 15 - 2012",
+            "Under 16 - 2011",
+            "Under 17 - 2010",
+            "Under 18 - 2009",
+            "Juniores",
+            "Prima Squadra",
+        ],
+    )
+    loaded.setdefault("seasons", ["2025/2026", "2026/2027", "2027/2028"])
+    loaded.setdefault(
+        "active_context",
+        {
+            "category": loaded["categories"][0] if loaded["categories"] else "Under 16 - 2011",
+            "season": "2026/2027" if "2026/2027" in loaded["seasons"] else loaded["seasons"][0],
+        },
+    )
+    loaded.setdefault(
+        "objectives",
+        {
+            "Tecnica": [
+                "Controllo orientato e trasmissione",
+                "Conduzione e dribbling 1v1",
+                "Tiro in porta e finalizzazione",
+                "Gioco aereo e colpo di testa",
+            ],
+            "Tattica": [
+                "Costruzione dal basso",
+                "Gegenpressing e riaggressione immediata",
+                "Transizioni offensive rapide",
+                "Fase di non possesso e compattezza tra le linee",
+            ],
+            "Atletica": [
+                "Resistenza aerobica e potenza",
+                "Rapidità e cambi di direzione",
+                "Forza esplosiva e propriocettiva",
+            ],
+        },
+    )
+    loaded.setdefault("focus_items", [])
     loaded.setdefault("sessions", [])
-    loaded.setdefault("objectives", {"Tecnica": [], "Tattica": [], "Atletica": []})
     return loaded
 
 
@@ -60,7 +151,6 @@ def save_data(data_obj):
 
 
 def sync_json_to_github(data_obj, token, repo, file_path="config.json", branch="main"):
-    """Carica e aggiorna config.json sul repository GitHub tramite REST API."""
     if not token or not repo:
         raise ValueError("Token o repository GitHub mancanti.")
 
@@ -69,7 +159,7 @@ def sync_json_to_github(data_obj, token, repo, file_path="config.json", branch="
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "Tactical-AI-Coach",
+        "User-Agent": "Mirko-Training-Center",
     }
 
     sha = None
@@ -88,7 +178,7 @@ def sync_json_to_github(data_obj, token, repo, file_path="config.json", branch="
     content_b64 = base64.b64encode(json_str.encode("utf-8")).decode("utf-8")
 
     payload = {
-        "message": f"Auto-sync {file_path} da Tactical AI Coach ({datetime.now().strftime('%Y-%m-%d %H:%M:%S')})",
+        "message": f"Auto-sync {file_path} da Mirko Training Center ({datetime.now().strftime('%d/%m/%Y %H:%M:%S')})",
         "content": content_b64,
         "branch": branch,
     }
@@ -108,6 +198,106 @@ def sync_json_to_github(data_obj, token, repo, file_path="config.json", branch="
         raise RuntimeError(
             f"Errore salvataggio GitHub ({e.code}): {e.read().decode('utf-8', errors='ignore')}"
         )
+
+
+def build_sessions_pdf(session_records: list, title_banner: str = "MIRKO TRAINING CENTER") -> bytes:
+    """Genera un PDF pulito con una o più sedute di allenamento."""
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=36,
+        bottomMargin=36,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "CustomTitle",
+        parent=styles["Heading1"],
+        fontSize=16,
+        textColor=colors.HexColor("#0f172a"),
+        spaceAfter=6,
+    )
+    h2_style = ParagraphStyle(
+        "CustomH2",
+        parent=styles["Heading2"],
+        fontSize=12,
+        textColor=colors.HexColor("#0284c7"),
+        spaceBefore=10,
+        spaceAfter=4,
+    )
+    body_style = ParagraphStyle(
+        "CustomBody",
+        parent=styles["Normal"],
+        fontSize=9.5,
+        leading=13,
+        textColor=colors.HexColor("#1e293b"),
+    )
+
+    story = [Paragraph(title_banner, title_style), Spacer(1, 8)]
+
+    def esc(txt):
+        return str(txt or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    for idx, s in enumerate(session_records):
+        plan = s.get("plan", {})
+        meta_line = (
+            f"<b>Data:</b> {esc(format_date_it(s.get('date', '')))} | "
+            f"<b>Categoria:</b> {esc(s.get('category', '-'))} | "
+            f"<b>Stagione:</b> {esc(s.get('season', '-'))} | "
+            f"<b>Tipo:</b> {esc(s.get('type', '-'))} | "
+            f"<b>Durata:</b> {esc(s.get('duration', '-'))} min"
+        )
+        story.append(Paragraph(f"{idx + 1}. {esc(plan.get('titolo_seduta', s.get('objective', 'Seduta')))}", h2_style))
+        story.append(Paragraph(f"<b>Obiettivo:</b> {esc(s.get('objective', '-'))}", body_style))
+        if s.get("focus"):
+            story.append(Paragraph(f"<b>Focus:</b> {esc(s.get('focus'))}", body_style))
+        story.append(Paragraph(meta_line, body_style))
+        if plan.get("focus_generale"):
+            story.append(Spacer(1, 4))
+            story.append(Paragraph(f"<i>{esc(plan.get('focus_generale'))}</i>", body_style))
+        story.append(Spacer(1, 6))
+
+        rows = [["Fase / Min", "Esercizio", "Spazi & Materiali", "Svolgimento & Coaching"]]
+        for b in plan.get("blocchi", []):
+            fase_txt = f"{esc(b.get('fase', ''))}\n({esc(b.get('durata_minuti', 0))} min - {esc(b.get('tipologia', ''))})"
+            nome_txt = f"<b>{esc(b.get('nome_esercizio', ''))}</b>"
+            spazi_txt = esc(b.get("spazi_materiale", ""))
+            svolg_txt = (
+                f"{esc(b.get('descrizione', ''))}"
+                f"<br/><b>Coaching:</b> {esc(b.get('coaching_points', ''))}"
+            )
+            rows.append(
+                [
+                    Paragraph(fase_txt, body_style),
+                    Paragraph(nome_txt, body_style),
+                    Paragraph(spazi_txt, body_style),
+                    Paragraph(svolg_txt, body_style),
+                ]
+            )
+
+        tbl = Table(rows, colWidths=[105, 115, 105, 198], repeatRows=1)
+        tbl.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 9),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                    ("PADDING", (0, 0), (-1, -1), 5),
+                ]
+            )
+        )
+        story.append(tbl)
+        story.append(Spacer(1, 14))
+
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()
 
 
 data = load_data()
@@ -137,9 +327,7 @@ if data.get("auto_github_sync") and effective_gh_token and effective_gh_repo:
                 effective_gh_branch,
             )
             st.session_state["last_gh_sync_ts"] = now_ts
-            st.session_state["last_gh_sync_status"] = (
-                f"OK ({datetime.now().strftime('%H:%M:%S')})"
-            )
+            st.session_state["last_gh_sync_status"] = f"OK ({datetime.now().strftime('%H:%M:%S')})"
         except Exception as e:
             st.session_state["last_gh_sync_ts"] = now_ts
             st.session_state["last_gh_sync_status"] = f"Errore: {e}"
@@ -221,9 +409,18 @@ apply_custom_css(data["theme"])
 
 # --- FUNZIONE GENERAZIONE AI ---
 def generate_training_session(
-    api_key, session_type, objective, total_duration, include_match, weights
+    api_key,
+    session_type,
+    objective,
+    focus,
+    category,
+    season,
+    total_duration,
+    include_match,
+    weights,
 ):
     client = genai.Client(api_key=api_key)
+    age_profile = infer_age_from_category(category)
 
     active_weights = weights.copy()
     if not include_match:
@@ -243,27 +440,33 @@ def generate_training_session(
     }
 
     prompt = f"""
-    Sei un preparatore atletico e allenatore di calcio professionista UEFA A.
-    Crea una seduta di allenamento dettagliata e pronta per il campo.
+    Sei un preparatore atletico e allenatore di calcio professionista UEFA A / settore giovanile.
+    Crea una seduta di allenamento dettagliata, sicura e adeguata all'età dei giocatori e pronta per il campo.
+
+    CONTESTO SQUADRA E ETÀ GIOCATORI:
+    - Categoria: {category}
+    - Fascia d'età stimata dei giocatori: {age_profile}
+    - Stagione sportiva: {season}
+    Adatta intensità, complessità cognitiva, spazi, metri e carichi fisici/coordinativi all'età indicata ({age_profile}).
 
     PARAMETRI SEDUTA:
     - Tipologia seduta: {session_type}
     - Obiettivo principale: {objective}
+    - Focus specifico: {focus or "Coerente con l'obiettivo e la categoria"}
     - Durata totale: {total_duration} minuti
     - Partitella finale inclusa: {"SÌ" if include_match else "NO"}
 
     RIPARTIZIONE TEMPISTICHE OBBLIGATORIA (rispetta esattamente questi minuti):
     {json.dumps(minutes_breakdown, indent=2, ensure_ascii=False)}
 
-    STRUTTURA RICHIESTA:
-    Ogni seduta deve includere:
-    1. Riscaldamento & Stretching (mobilità articolare, attivazione e stretching dinamico/statico).
-    2. Atletica, Forza & Coordinazione (lavoro fisico mirato al calcio: cambi di direzione, forza funzionale, frequenze).
-    3. Esercizi Analitici (Non Competitivi): esercitazioni tecniche/tattiche a secco o senza opposizione attiva per apprendere il gesto/principio dell'obiettivo.
-    4. Esercizi Situazionali (Competitivi): esercitazioni con opposizione, punteggio, sfide 1v1, 2v2 o possessi a tema legati all'obiettivo.
+    STRUTTURA OBBLIGATORIA DELLA SEDUTA:
+    1. Riscaldamento & Stretching (mobilità articolare, attivazione e stretching dinamico/mobilizzazione).
+    2. Atletica, Forza & Coordinazione (lavoro fisico e coordinativo mirato al calcio e idoneo all'età {age_profile}).
+    3. Esercizi Analitici (Non Competitivi): esercitazioni senza opposizione attiva per apprendere il gesto o il principio dell'obiettivo.
+    4. Esercizi Situazionali (Competitivi): esercitazioni con opposizione, punteggio, sfide 1v1, 2v2, possessi o situazioni a tema legati all'obiettivo.
     {"5. Partitella Finale: partita a tema con regole specifiche per rinforzare l'obiettivo del giorno." if include_match else ""}
 
-    Per ogni esercizio specifica: Nome esercizio, Minuti, Spazi/Materiale, Descrizione chiara dello svolgimento e Varianti/Focus del mister.
+    Per ogni blocco specifica: fase, nome_esercizio, durata_minuti, tipologia, spazi_materiale, descrizione chiara dello svolgimento e coaching_points adatti all'età dei giocatori.
     """
 
     response_schema = {
@@ -328,47 +531,134 @@ def generate_training_session(
     raise last_error
 
 
-# --- SIDEBAR SOLO NAVIGAZIONE & STATO SINTETICO ---
-with st.sidebar:
-    st.markdown("## ⚽ TACTICAL AI")
-    st.caption("Match & Training Planner")
+# --- NAVIGAZIONE CON SINCRONIZZAZIONE DA HOME ---
+PAGES = [
+    "🏠 Home",
+    "⚡ Generatore Seduta",
+    "📅 Calendario Allenamenti",
+    "📊 Riepilogo Obiettivi",
+    "⚙️ Pannello Admin",
+]
 
-    page = st.radio(
+if "nav_page" not in st.session_state:
+    st.session_state["nav_page"] = "🏠 Home"
+
+with st.sidebar:
+    st.markdown("## ⚽ MIRKO TRAINING")
+    st.caption("Training & Match Planner")
+
+    selected_nav = st.radio(
         "Navigazione",
-        [
-            "⚡ Generatore Seduta",
-            "📅 Calendario Allenamenti",
-            "📊 Riepilogo Obiettivi",
-            "⚙️ Pannello Admin",
-        ],
+        PAGES,
+        index=PAGES.index(st.session_state["nav_page"])
+        if st.session_state["nav_page"] in PAGES
+        else 0,
     )
+    if selected_nav != st.session_state["nav_page"]:
+        st.session_state["nav_page"] = selected_nav
+        st.rerun()
 
     st.divider()
+    cur_cat = data["active_context"].get("category", "-")
+    cur_sea = data["active_context"].get("season", "-")
+    st.caption(f"Categoria: **{cur_cat}**")
+    st.caption(f"Stagione: **{cur_sea}**")
     st.caption(f"Sedute salvate: **{len(data['sessions'])}**")
     if data.get("auto_github_sync"):
         st.caption(f"Auto-sync GitHub (5m): **{st.session_state['last_gh_sync_status']}**")
     else:
         st.caption("Auto-sync GitHub: **Disattivo**")
 
+page = st.session_state["nav_page"]
+
+
+# ==========================================
+# PAGINA 0: HOME - MIRKO TRAINING CENTER
+# ==========================================
+if page == "🏠 Home":
+    st.title("Mirko Training Center")
+
+    st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+    st.subheader("Selezione Categoria e Stagione")
+
+    categories_list = data.get("categories") or ["Under 16 - 2011"]
+    seasons_list = data.get("seasons") or ["2026/2027"]
+
+    saved_cat = data["active_context"].get("category", categories_list[0])
+    saved_sea = data["active_context"].get("season", seasons_list[0])
+
+    cat_idx = categories_list.index(saved_cat) if saved_cat in categories_list else 0
+    sea_idx = seasons_list.index(saved_sea) if saved_sea in seasons_list else 0
+
+    c1, c2 = st.columns(2)
+    with c1:
+        home_category = st.selectbox("Categoria", categories_list, index=cat_idx)
+    with c2:
+        home_season = st.selectbox("Stagione", seasons_list, index=sea_idx)
+
+    age_info = infer_age_from_category(home_category)
+    st.info(f"Profilo età giocatori per l'IA: **{age_info}**")
+
+    if st.button("VAI ALL'ALLENAMENTO", use_container_width=True):
+        data["active_context"]["category"] = home_category
+        data["active_context"]["season"] = home_season
+        save_data(data)
+        st.session_state["nav_page"] = "⚡ Generatore Seduta"
+        st.rerun()
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Riepilogo rapido sedute della categoria/stagione selezionata
+    filtered_sessions = [
+        s
+        for s in data["sessions"]
+        if s.get("category", home_category) == home_category
+        and s.get("season", home_season) == home_season
+    ]
+    m1, m2, m3 = st.columns(3)
+    with m1:
+        st.markdown(
+            f'<div class="neon-box"><h3>Sedute Categoria/Stagione</h3><h1>{len(filtered_sessions)}</h1></div>',
+            unsafe_allow_html=True,
+        )
+    with m2:
+        min_cat = sum(int(x.get("duration", 0)) for x in filtered_sessions)
+        st.markdown(
+            f'<div class="neon-box"><h3>Minuti Totali</h3><h1>{min_cat} min</h1></div>',
+            unsafe_allow_html=True,
+        )
+    with m3:
+        st.markdown(
+            f'<div class="neon-box"><h3>Obiettivi in Libreria</h3><h1>{sum(len(v) for v in data.get("objectives", {}).values())}</h1></div>',
+            unsafe_allow_html=True,
+        )
+
 
 # ==========================================
 # PAGINA 1: GENERATORE SEDUTA
 # ==========================================
-if page == "⚡ Generatore Seduta":
+elif page == "⚡ Generatore Seduta":
     st.title("⚡ Generatore Seduta AI")
+
+    active_cat = data["active_context"].get(
+        "category", data["categories"][0] if data["categories"] else "Under 16 - 2011"
+    )
+    active_sea = data["active_context"].get(
+        "season", data["seasons"][0] if data["seasons"] else "2026/2027"
+    )
 
     with st.container():
         st.markdown('<div class="neon-box">', unsafe_allow_html=True)
         col1, col2, col3 = st.columns(3)
 
         with col1:
-            session_date = st.date_input("📅 Data Allenamento", datetime.today())
-            session_type = st.selectbox("🎯 Tipo di Seduta", ["Tecnica", "Tattica", "Atletica"])
+            session_date = st.date_input("Data Allenamento", datetime.today())
+            session_type = st.selectbox("Tipo di Seduta", ["Tecnica", "Tattica", "Atletica"])
 
         with col2:
             available_objs = data["objectives"].get(session_type, [])
             selected_obj = st.selectbox(
-                "📌 Obiettivo Principale", available_objs + ["+ Nuovo obiettivo..."]
+                "Obiettivo Principale", available_objs + ["+ Nuovo obiettivo..."]
             )
             if selected_obj == "+ Nuovo obiettivo...":
                 custom_obj = st.text_input("Scrivi il nuovo obiettivo:")
@@ -378,15 +668,32 @@ if page == "⚡ Generatore Seduta":
             else:
                 final_obj = selected_obj
 
+            focus_options = [f.get("focus", "") for f in data.get("focus_items", []) if f.get("focus")]
+            if not focus_options:
+                focus_options = [
+                    "Intensità elevata e precisione tecnica",
+                    "Lettura preventiva dello spazio",
+                    "Qualità del primo controllo e velocità di esecuzione",
+                ]
+            selected_focus = st.selectbox("Focus Seduta", focus_options + ["+ Nuovo focus..."])
+            if selected_focus == "+ Nuovo focus...":
+                custom_focus = st.text_input("Scrivi il focus della seduta:")
+                final_focus = custom_focus.strip() if custom_focus else ""
+            else:
+                final_focus = selected_focus
+
         with col3:
+            st.markdown(f"**Categoria:** {active_cat}")
+            st.markdown(f"**Stagione:** {active_sea}")
+            st.caption(f"Età stimata: {infer_age_from_category(active_cat)}")
             duration = st.number_input(
-                "⏱️ Durata Totale (minuti)",
+                "Durata Totale (minuti)",
                 min_value=45,
                 max_value=150,
                 value=data["default_duration_minutes"],
                 step=5,
             )
-            include_match = st.checkbox("🥅 Includi Partitella Finale", value=True)
+            include_match = st.checkbox("Includi Partitella Finale", value=True)
 
         generate_btn = st.button("🚀 GENERA SEDUTA CON IA", use_container_width=True)
         st.markdown("</div>", unsafe_allow_html=True)
@@ -401,7 +708,11 @@ if page == "⚡ Generatore Seduta":
                 session_type, []
             ):
                 data["objectives"].setdefault(session_type, []).append(final_obj)
-                save_data(data)
+            if selected_focus == "+ Nuovo focus..." and final_focus:
+                data.setdefault("focus_items", []).append(
+                    {"type": session_type, "objective": final_obj, "focus": final_focus}
+                )
+            save_data(data)
 
             with st.spinner("L'IA sta strutturando esercizi, carichi e tempistiche..."):
                 try:
@@ -409,14 +720,20 @@ if page == "⚡ Generatore Seduta":
                         effective_gemini_key,
                         session_type,
                         final_obj,
+                        final_focus,
+                        active_cat,
+                        active_sea,
                         duration,
                         include_match,
                         data["session_weights"],
                     )
                     st.session_state["current_plan"] = {
                         "date": session_date.strftime("%Y-%m-%d"),
+                        "category": active_cat,
+                        "season": active_sea,
                         "type": session_type,
                         "objective": final_obj,
+                        "focus": final_focus,
                         "duration": duration,
                         "include_match": include_match,
                         "plan": generated_plan,
@@ -432,7 +749,8 @@ if page == "⚡ Generatore Seduta":
             f"""
         <div class="neon-box">
             <h2>📋 {plan['titolo_seduta']}</h2>
-            <p><strong>Data:</strong> {cp['date']} | <strong>Tipo:</strong> {cp['type']} | <strong>Obiettivo:</strong> {cp['objective']} | <strong>Durata:</strong> {cp['duration']} min</p>
+            <p><strong>Data:</strong> {format_date_it(cp['date'])} | <strong>Categoria:</strong> {cp.get('category', active_cat)} | <strong>Stagione:</strong> {cp.get('season', active_sea)} | <strong>Tipo:</strong> {cp['type']} | <strong>Durata:</strong> {cp['duration']} min</p>
+            <p><strong>Obiettivo:</strong> {cp['objective']}</p>
             <p><em>{plan['focus_generale']}</em></p>
         </div>
         """,
@@ -453,19 +771,42 @@ if page == "⚡ Generatore Seduta":
                 unsafe_allow_html=True,
             )
 
-        if st.button("💾 SALVA SEDUTA NEL CALENDARIO", use_container_width=True):
-            cp_to_save = cp.copy()
-            cp_to_save["id"] = f"{cp['date']}_{len(data['sessions']) + 1}_{int(time.time())}"
-            data["sessions"].append(cp_to_save)
-            save_data(data)
-            st.success("✅ Seduta salvata nel calendario e in config.json!")
+        act1, act2 = st.columns(2)
+        with act1:
+            if st.button("💾 SALVA SEDUTA NEL CALENDARIO", use_container_width=True):
+                cp_to_save = cp.copy()
+                cp_to_save["id"] = f"{cp['date']}_{len(data['sessions']) + 1}_{int(time.time())}"
+                data["sessions"].append(cp_to_save)
+                save_data(data)
+                st.success("✅ Seduta salvata nel calendario e in config.json!")
+        with act2:
+            pdf_single = build_sessions_pdf([cp], title_banner="MIRKO TRAINING CENTER - SCHEDA SEDUTA")
+            st.download_button(
+                label="📄 SCARICA SEDUTA IN PDF",
+                data=pdf_single,
+                file_name=f"seduta_{cp['date']}_{cp['type'].lower()}.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+            )
 
 
 # ==========================================
-# PAGINA 2: CALENDARIO ALLENAMENTI
+# PAGINA 2: CALENDARIO ALLENAMENTI (ITALIANO)
 # ==========================================
 elif page == "📅 Calendario Allenamenti":
     st.title("📅 Calendario Programmazione")
+
+    # Download PDF tutte le sedute
+    if data["sessions"]:
+        pdf_all = build_sessions_pdf(
+            data["sessions"], title_banner="MIRKO TRAINING CENTER - ARCHIVIO SEDUTE"
+        )
+        st.download_button(
+            label="📄 SCARICA TUTTE LE SEDUTE IN PDF",
+            data=pdf_all,
+            file_name=f"tutte_le_sedute_{datetime.now().strftime('%d%m%Y')}.pdf",
+            mime="application/pdf",
+        )
 
     events = []
     color_map = {"Tecnica": "#00d4ff", "Tattica": "#3b82f6", "Atletica": "#0ea5e9"}
@@ -474,7 +815,7 @@ elif page == "📅 Calendario Allenamenti":
         events.append(
             {
                 "id": s["id"],
-                "title": f"[{s['type'][:3].upper()}] {s['objective']}",
+                "title": f"[{s['type'][:3].upper()}] {s['objective']} ({s.get('category', '')})",
                 "start": s["date"],
                 "end": s["date"],
                 "backgroundColor": color_map.get(s["type"], "#00d4ff"),
@@ -484,12 +825,20 @@ elif page == "📅 Calendario Allenamenti":
         )
 
     calendar_options = {
+        "locale": "it",
+        "firstDay": 1,
         "editable": False,
         "selectable": True,
         "headerToolbar": {
             "left": "today prev,next",
             "center": "title",
             "right": "dayGridMonth,listWeek",
+        },
+        "buttonText": {
+            "today": "Oggi",
+            "month": "Mese",
+            "week": "Settimana",
+            "list": "Lista",
         },
         "initialView": "dayGridMonth",
     }
@@ -512,7 +861,7 @@ elif page == "📅 Calendario Allenamenti":
             selected_date = cal_state["eventClick"]["event"]["start"][:10]
 
         if selected_date:
-            st.markdown(f"**Data selezionata:** `{selected_date}`")
+            st.markdown(f"**Data selezionata:** `{format_date_it(selected_date)}`")
             day_sessions = [s for s in data["sessions"] if s["date"] == selected_date]
 
             if not day_sessions:
@@ -522,19 +871,34 @@ elif page == "📅 Calendario Allenamenti":
                     with st.expander(
                         f"⚽ {ds['type']} - {ds['objective']} ({ds['duration']} min)", expanded=True
                     ):
+                        st.write(
+                            f"**Categoria:** {ds.get('category', '-')} | **Stagione:** {ds.get('season', '-')}"
+                        )
                         st.write(f"**Titolo:** {ds['plan']['titolo_seduta']}")
                         for b in ds["plan"]["blocchi"]:
                             st.markdown(
                                 f"- **{b['fase']} ({b['durata_minuti']}'):** {b['nome_esercizio']} *({b['tipologia']})*"
                             )
                             st.caption(b["descrizione"])
+
+                        pdf_day = build_sessions_pdf(
+                            [ds], title_banner="MIRKO TRAINING CENTER - SEDUTA GIORNALIERA"
+                        )
+                        st.download_button(
+                            label="📄 Scarica PDF seduta",
+                            data=pdf_day,
+                            file_name=f"seduta_{ds['date']}_{ds['id']}.pdf",
+                            mime="application/pdf",
+                            key=f"pdf_{ds['id']}",
+                        )
+
                         if st.button("🗑️ Elimina seduta", key=f"del_{ds['id']}"):
                             data["sessions"] = [x for x in data["sessions"] if x["id"] != ds["id"]]
                             save_data(data)
                             st.rerun()
         else:
             st.info(
-                "👈 Clicca su un giorno o su un evento nel calendario per visualizzare la scheda di allenamento."
+                "👈 Clicca su un giorno o su un evento nel calendario per visualizzare la programmazione di quella data."
             )
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -549,6 +913,7 @@ elif page == "📊 Riepilogo Obiettivi":
         st.info("Nessuna seduta salvata finora. Genera e salva il tuo primo allenamento!")
     else:
         df = pd.DataFrame(data["sessions"])
+        df["Data_IT"] = df["date"].apply(format_date_it)
 
         c1, c2, c3 = st.columns(3)
         with c1:
@@ -574,7 +939,7 @@ elif page == "📊 Riepilogo Obiettivi":
             .agg(
                 Volte_Svolto=("id", "count"),
                 Minuti_Totali=("duration", "sum"),
-                Ultima_Data=("date", "max"),
+                Ultima_Data=("Data_IT", "max"),
             )
             .reset_index()
             .sort_values(by="Volte_Svolto", ascending=False)
@@ -640,14 +1005,11 @@ elif page == "⚙️ Pannello Admin":
                 st.session_state["admin_auth"] = False
                 st.rerun()
 
+        # 1. PESI PERCENTUALI & GRAFICA
         col_w, col_g = st.columns(2)
-
-        # 1. PESI PERCENTUALI ATTIVITÀ
         with col_w:
             st.markdown('<div class="neon-box">', unsafe_allow_html=True)
             st.subheader("⚖️ Peso Percentuale Attività per Seduta")
-            st.caption("Regola la ripartizione del tempo totale tra le varie fasi:")
-
             new_weights = {}
             for k, v in data["session_weights"].items():
                 new_weights[k] = st.slider(f"{k} (%)", 0, 60, int(v), step=5)
@@ -655,7 +1017,7 @@ elif page == "⚙️ Pannello Admin":
             tot_pct = sum(new_weights.values())
             if tot_pct != 100:
                 st.warning(
-                    f"⚠️ La somma attuale è **{tot_pct}%** (consigliato: 100%). L'app riproporzionerà comunque i minuti in automatico."
+                    f"⚠️ La somma attuale è **{tot_pct}%** (consigliato: 100%). L'app riproporzionerà comunque i minuti."
                 )
             else:
                 st.success("✅ Somma perfetta: 100%")
@@ -669,11 +1031,9 @@ elif page == "⚙️ Pannello Admin":
             )
             st.markdown("</div>", unsafe_allow_html=True)
 
-        # 2. IMPOSTAZIONI GRAFICHE & GLOW
         with col_g:
             st.markdown('<div class="neon-box">', unsafe_allow_html=True)
             st.subheader("🎨 Effetti Grafici & Neon Glow")
-
             new_border = st.color_picker("Colore Bordo e Glow", data["theme"]["border_color"])
             new_bg = st.color_picker("Colore Sfondo Principale", data["theme"]["bg_color"])
             new_box_bg = st.color_picker("Colore Sfondo Box", data["theme"]["box_bg"])
@@ -689,9 +1049,200 @@ elif page == "⚙️ Pannello Admin":
             )
             st.markdown("</div>", unsafe_allow_html=True)
 
-        # 3. SICUREZZA (CAMBIO PIN) & CHIAVE API GEMINI
-        col_sec, col_api = st.columns(2)
+        # 2. CATEGORIE E STAGIONI (CREA / ELIMINA)
+        col_cat, col_sea = st.columns(2)
+        with col_cat:
+            st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+            st.subheader("🏷️ Categorie (es. Under 16 - 2011)")
+            new_cat_name = st.text_input("Nuova categoria", placeholder="es. Under 15 - 2012")
+            if st.button("➕ Aggiungi Categoria", use_container_width=True):
+                c_clean = new_cat_name.strip()
+                if c_clean and c_clean not in data["categories"]:
+                    data["categories"].append(c_clean)
+                    save_data(data)
+                    st.success(f"Categoria '{c_clean}' aggiunta.")
+                    st.rerun()
 
+            del_cat_name = st.selectbox(
+                "Seleziona categoria da eliminare",
+                [""] + list(data.get("categories", [])),
+                key="del_cat_sel",
+            )
+            if st.button("🗑️ Elimina Categoria", use_container_width=True):
+                if del_cat_name and len(data["categories"]) > 1:
+                    data["categories"] = [c for c in data["categories"] if c != del_cat_name]
+                    if data["active_context"].get("category") == del_cat_name:
+                        data["active_context"]["category"] = data["categories"][0]
+                    save_data(data)
+                    st.success(f"Categoria '{del_cat_name}' eliminata.")
+                    st.rerun()
+                elif del_cat_name:
+                    st.warning("Deve restare almeno una categoria.")
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        with col_sea:
+            st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+            st.subheader("🗓️ Stagioni Sportive (es. 2026/2027)")
+            new_sea_name = st.text_input("Nuova stagione", placeholder="es. 2026/2027")
+            if st.button("➕ Aggiungi Stagione", use_container_width=True):
+                s_clean = new_sea_name.strip()
+                if s_clean and s_clean not in data["seasons"]:
+                    data["seasons"].append(s_clean)
+                    save_data(data)
+                    st.success(f"Stagione '{s_clean}' aggiunta.")
+                    st.rerun()
+
+            del_sea_name = st.selectbox(
+                "Seleziona stagione da eliminare",
+                [""] + list(data.get("seasons", [])),
+                key="del_sea_sel",
+            )
+            if st.button("🗑️ Elimina Stagione", use_container_width=True):
+                if del_sea_name and len(data["seasons"]) > 1:
+                    data["seasons"] = [s for s in data["seasons"] if s != del_sea_name]
+                    if data["active_context"].get("season") == del_sea_name:
+                        data["active_context"]["season"] = data["seasons"][0]
+                    save_data(data)
+                    st.success(f"Stagione '{del_sea_name}' eliminata.")
+                    st.rerun()
+                elif del_sea_name:
+                    st.warning("Deve restare almeno una stagione.")
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        # 3. OBIETTIVI E FOCUS (MANUALE + IMPORT EXCEL / CSV)
+        st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+        st.subheader("📚 Obiettivi e Focus (Manuale o da Excel / CSV)")
+
+        obj_cat = st.selectbox("Tipo seduta per obiettivi", ["Tecnica", "Tattica", "Atletica"])
+        objs_text = st.text_area(
+            "Obiettivi (uno per riga):",
+            value="\n".join(data["objectives"].get(obj_cat, [])),
+            height=110,
+        )
+
+        f1, f2 = st.columns(2)
+        with f1:
+            manual_focus = st.text_input("Nuovo Focus manuale", placeholder="es. Uscita pulita palla a terra")
+            if st.button("➕ Aggiungi Focus", use_container_width=True):
+                if manual_focus.strip():
+                    data.setdefault("focus_items", []).append(
+                        {"type": obj_cat, "objective": "", "focus": manual_focus.strip()}
+                    )
+                    save_data(data)
+                    st.success("Focus aggiunto.")
+                    st.rerun()
+        with f2:
+            focus_list_labels = [
+                f"{item.get('focus', '')} ({item.get('type', 'Generale')})"
+                for item in data.get("focus_items", [])
+            ]
+            if focus_list_labels:
+                st.caption("Focus salvati: " + " • ".join(focus_list_labels))
+
+        uploaded_table = st.file_uploader(
+            "Importa Obiettivi e Focus da file Excel (.xlsx, .xls) o CSV (.csv)",
+            type=["csv", "xlsx", "xls"],
+        )
+        if uploaded_table is not None:
+            try:
+                if uploaded_table.name.lower().endswith(".csv"):
+                    imp_df = pd.read_csv(uploaded_table)
+                else:
+                    imp_df = pd.read_excel(uploaded_table)
+
+                cols_lower = {str(c).strip().lower(): c for c in imp_df.columns}
+                obj_col = cols_lower.get("obiettivo") or cols_lower.get("obiettivi") or cols_lower.get("objective")
+                foc_col = cols_lower.get("focus")
+                typ_col = cols_lower.get("tipo") or cols_lower.get("categoria") or cols_lower.get("type")
+
+                if st.button("📥 Importa righe da file", use_container_width=True):
+                    added_o = 0
+                    added_f = 0
+                    for _, row in imp_df.iterrows():
+                        t_val = str(row[typ_col]).strip().capitalize() if typ_col and pd.notna(row[typ_col]) else obj_cat
+                        if t_val not in ["Tecnica", "Tattica", "Atletica"]:
+                            t_val = obj_cat
+                        data["objectives"].setdefault(t_val, [])
+
+                        if obj_col and pd.notna(row[obj_col]):
+                            o_val = str(row[obj_col]).strip()
+                            if o_val and o_val not in data["objectives"][t_val]:
+                                data["objectives"][t_val].append(o_val)
+                                added_o += 1
+
+                        if foc_col and pd.notna(row[foc_col]):
+                            f_val = str(row[foc_col]).strip()
+                            if f_val:
+                                data.setdefault("focus_items", []).append(
+                                    {
+                                        "type": t_val,
+                                        "objective": str(row[obj_col]).strip() if obj_col and pd.notna(row[obj_col]) else "",
+                                        "focus": f_val,
+                                    }
+                                )
+                                added_f += 1
+
+                    save_data(data)
+                    st.success(f"✅ Importati {added_o} obiettivi e {added_f} focus.")
+                    st.rerun()
+            except Exception as e:
+                st.error(f"Errore durante la lettura del file: {e}")
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # 4. RESET SEDUTE (SETTIMANA, MESE, STAGIONE)
+        st.markdown('<div class="neon-box">', unsafe_allow_html=True)
+        st.subheader("🧹 Reset Sedute (Settimana, Mese o Stagione)")
+        r1, r2 = st.columns([2, 1])
+        with r1:
+            reset_scope = st.selectbox(
+                "Intervallo da resettare",
+                ["Settimana (ultimi 7 giorni)", "Mese (mese corrente)", "Stagione (stagione attiva)"],
+            )
+            target_reset_season = st.selectbox(
+                "Stagione di riferimento (se reset per stagione)",
+                data.get("seasons", ["2026/2027"]),
+            )
+        with r2:
+            confirm_reset = st.checkbox("Conferma reset")
+
+        if st.button("🗑️ ESEGUI RESET SEDUTE", use_container_width=True):
+            if not confirm_reset:
+                st.warning("Spunta prima 'Conferma reset'.")
+            else:
+                today_dt = datetime.today().date()
+                kept = []
+                removed_count = 0
+                for s in data.get("sessions", []):
+                    remove_it = False
+                    try:
+                        s_dt = datetime.strptime(s["date"][:10], "%Y-%m-%d").date()
+                    except Exception:
+                        s_dt = None
+
+                    if reset_scope.startswith("Settimana") and s_dt:
+                        if (today_dt - timedelta(days=7)) <= s_dt <= today_dt:
+                            remove_it = True
+                    elif reset_scope.startswith("Mese") and s_dt:
+                        if s_dt.year == today_dt.year and s_dt.month == today_dt.month:
+                            remove_it = True
+                    elif reset_scope.startswith("Stagione"):
+                        if s.get("season", target_reset_season) == target_reset_season:
+                            remove_it = True
+
+                    if remove_it:
+                        removed_count += 1
+                    else:
+                        kept.append(s)
+
+                data["sessions"] = kept
+                save_data(data)
+                st.success(f"✅ Reset completato: rimosse {removed_count} sedute.")
+                st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # 5. SICUREZZA (CAMBIO PIN), CHIAVE API & GITHUB SYNC
+        col_sec, col_api = st.columns(2)
         with col_sec:
             st.markdown('<div class="neon-box">', unsafe_allow_html=True)
             st.subheader("🔐 Sicurezza & Cambio PIN")
@@ -709,7 +1260,7 @@ elif page == "⚙️ Pannello Admin":
                 else:
                     data["admin_password"] = new_pin.strip()
                     save_data(data)
-                    st.success("✅ PIN amministratore aggiornato e salvato in config.json!")
+                    st.success("✅ PIN amministratore aggiornato!")
             st.markdown("</div>", unsafe_allow_html=True)
 
         with col_api:
@@ -719,34 +1270,19 @@ elif page == "⚙️ Pannello Admin":
                 "Gemini API Key",
                 value=data.get("gemini_api_key", ""),
                 type="password",
-                help="Salvata in config.json (oppure usa GEMINI_API_KEY in st.secrets)",
             )
-            if get_secret_safe("GEMINI_API_KEY", ""):
-                st.caption("ℹ️ È presente anche una chiave in `st.secrets['GEMINI_API_KEY']` come fallback.")
             st.markdown("</div>", unsafe_allow_html=True)
 
-        # 4. GESTIONE JSON & SINCRONIZZAZIONE GITHUB (OGNI 5 MINUTI)
         st.markdown('<div class="neon-box">', unsafe_allow_html=True)
         st.subheader("💾 Gestione File JSON & Push Automatico GitHub (ogni 5 min)")
-
         gcol1, gcol2, gcol3 = st.columns(3)
         with gcol1:
-            new_gh_repo = st.text_input(
-                "Repository GitHub (utente/repo)",
-                value=data.get("github_repo", ""),
-                placeholder="es. mirkocare81/training_center",
-            )
+            new_gh_repo = st.text_input("Repository GitHub (utente/repo)", value=data.get("github_repo", ""))
         with gcol2:
-            new_gh_branch = st.text_input(
-                "Branch GitHub",
-                value=data.get("github_branch", "main"),
-            )
+            new_gh_branch = st.text_input("Branch GitHub", value=data.get("github_branch", "main"))
         with gcol3:
             new_gh_token = st.text_input(
-                "GitHub Personal Access Token",
-                value=data.get("github_token", ""),
-                type="password",
-                help="Necessario per scrivere su GitHub (oppure usa GITHUB_TOKEN in st.secrets)",
+                "GitHub Personal Access Token", value=data.get("github_token", ""), type="password"
             )
 
         new_auto_sync = st.checkbox(
@@ -763,18 +1299,14 @@ elif page == "⚙️ Pannello Admin":
                 data["github_token"] = new_gh_token.strip()
                 data["auto_github_sync"] = new_auto_sync
                 save_data(data)
-
                 tok = data["github_token"] or get_secret_safe("GITHUB_TOKEN", "")
                 rep = data["github_repo"] or get_secret_safe("GITHUB_REPO", "")
                 br = data["github_branch"] or "main"
-
                 if tok and rep:
                     try:
                         sync_json_to_github(data, tok, rep, CONFIG_FILE, br)
                         st.session_state["last_gh_sync_ts"] = time.time()
-                        st.session_state["last_gh_sync_status"] = (
-                            f"OK ({datetime.now().strftime('%H:%M:%S')})"
-                        )
+                        st.session_state["last_gh_sync_status"] = f"OK ({datetime.now().strftime('%H:%M:%S')})"
                         st.success("✅ config.json salvato in locale e pushato su GitHub!")
                     except Exception as e:
                         st.error(f"Salvato in locale, ma errore GitHub: {e}")
@@ -785,7 +1317,7 @@ elif page == "⚙️ Pannello Admin":
             st.download_button(
                 label="📥 Scarica backup config.json",
                 data=json.dumps(data, indent=2, ensure_ascii=False),
-                file_name=f"config_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.json",
+                file_name=f"config_backup_{datetime.now().strftime('%d%m%Y_%H%M')}.json",
                 mime="application/json",
                 use_container_width=True,
             )
@@ -794,35 +1326,18 @@ elif page == "⚙️ Pannello Admin":
             uploaded_json = st.file_uploader(
                 "Carica file .json", type=["json"], label_visibility="collapsed"
             )
-            if uploaded_json is not None and st.button(
-                "📤 Ripristina da .json", use_container_width=True
-            ):
+            if uploaded_json is not None and st.button("📤 Ripristina da .json", use_container_width=True):
                 try:
                     restored = json.load(uploaded_json)
-                    if (
-                        "theme" in restored
-                        and "session_weights" in restored
-                        and "sessions" in restored
-                    ):
+                    if "theme" in restored and "session_weights" in restored and "sessions" in restored:
                         save_data(restored)
                         st.success("✅ Database ripristinato da file .json!")
                         st.rerun()
                     else:
-                        st.error("File .json non valido per questa applicazione.")
+                        st.error("File .json non valido.")
                 except Exception as e:
                     st.error(f"Errore lettura JSON: {e}")
 
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        # 5. GESTIONE LIBRERIA OBIETTIVI
-        st.markdown('<div class="neon-box">', unsafe_allow_html=True)
-        st.subheader("📚 Gestione Libreria Obiettivi")
-        obj_cat = st.selectbox("Categoria da modificare", ["Tecnica", "Tattica", "Atletica"])
-        objs_text = st.text_area(
-            "Un obiettivo per riga:",
-            value="\n".join(data["objectives"].get(obj_cat, [])),
-            height=130,
-        )
         st.markdown("</div>", unsafe_allow_html=True)
 
         if st.button("💾 SALVA TUTTE LE IMPOSTAZIONI", use_container_width=True):
@@ -841,7 +1356,6 @@ elif page == "⚙️ Pannello Admin":
             data["objectives"][obj_cat] = [
                 line.strip() for line in objs_text.split("\n") if line.strip()
             ]
-
             save_data(data)
             st.success("✅ Tutte le impostazioni salvate in config.json!")
             st.rerun()
