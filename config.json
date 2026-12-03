@@ -34,7 +34,164 @@
       "Forza esplosiva e propriocettiva"
     ]
   },
-  "sessions": [],
+  "sessions": [
+    {
+      "date": "2026-12-03",
+      "category": "Under 16 - 2011",
+      "season": "2026/2027",
+      "present_players": 16,
+      "type": "Tecnica",
+      "objective": "Controllo orientato e trasmissione",
+      "focus": "Intensità elevata e precisione tecnica",
+      "duration": 90,
+      "include_match": true,
+      "plan": {
+        "titolo_seduta": "Controllo Orientato e Trasmissione ad Alta Intensita",
+        "focus_generale": "Migliorare la rapidita di esecuzione nel controllo orientato e la precisione della trasmissione sotto pressione",
+        "blocchi": [
+          {
+            "fase": "Riscaldamento & Stretching",
+            "nome_esercizio": "Attivazione Dinamica con Mobilità",
+            "durata_minuti": 14,
+            "tipologia": "Atletico/Stretching",
+            "spazi_materiale": "Metà campo, 16 cinesini, 8 palloni | Area/attrezzi tarati su 16 presenti",
+            "descrizione": "I 16 giocatori lavorano in coppie all'interno di un quadrato di 15x15 metri. Eseguono esercizi di mobilita articolare e corsa varia, alternando skip, calciate dietro e mobilita dinamica degli arti inferiori con piccoli passaggi di proprieta del pallone. — [Presenti: 16 ragazzi | 8 coppie | 4 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Postura corretta del corpo, attenzione alla mobilita delle anche, qualita nei passaggi di attivazione a terra. | Gestisci rotazioni e recuperi per 16 giocatori in campo.",
+            "base_descrizione": "I 16 giocatori lavorano in coppie all'interno di un quadrato di 15x15 metri. Eseguono esercizi di mobilita articolare e corsa varia, alternando skip, calciate dietro e mobilita dinamica degli arti inferiori con piccoli passaggi di proprieta del pallone.",
+            "base_spazi_materiale": "Metà campo, 16 cinesini, 8 palloni",
+            "base_coaching_points": "Postura corretta del corpo, attenzione alla mobilita delle anche, qualita nei passaggi di attivazione a terra."
+          },
+          {
+            "fase": "Atletica, Forza & Coordinazione",
+            "nome_esercizio": "Circuit Training Coordinativo e Cambi di Direzione",
+            "durata_minuti": 22,
+            "tipologia": "Atletico/Stretching",
+            "spazi_materiale": "Metà campo, 4 ostacoli bassi, 8 paletti, 4 cerchi | Area/attrezzi tarati su 16 presenti",
+            "descrizione": "Circuito diviso in 4 stazioni dove i 16 giocatori ruotano ogni 4 minuti. Lavoro su propriocettivita, rapidità di piedi negli ostacoli, slalom tra i paletti e accelerazioni massimali sui 15 metri finali. — [Presenti: 16 ragazzi | 8 coppie | 4 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Massima rapidità di esecuzione, appoggio dell'avampiede, spinta esplosiva nei cambi di direzione. | Gestisci rotazioni e recuperi per 16 giocatori in campo.",
+            "base_descrizione": "Circuito diviso in 4 stazioni dove i 16 giocatori ruotano ogni 4 minuti. Lavoro su propriocettivita, rapidità di piedi negli ostacoli, slalom tra i paletti e accelerazioni massimali sui 15 metri finali.",
+            "base_spazi_materiale": "Metà campo, 4 ostacoli bassi, 8 paletti, 4 cerchi",
+            "base_coaching_points": "Massima rapidità di esecuzione, appoggio dell'avampiede, spinta esplosiva nei cambi di direzione."
+          },
+          {
+            "fase": "Esercizi Analitici (Non Competitivi)",
+            "nome_esercizio": "Trasmissione in Diagonale e Controllo Orientato in Apertura",
+            "durata_minuti": 18,
+            "tipologia": "Non Competitivo",
+            "spazi_materiale": "Area di rigore, 4 sagome, 4 palloni | Area/attrezzi tarati su 16 presenti",
+            "descrizione": "I giocatori si dispongono in due stazioni da 8 elementi. Esercizio di scambio palla a due tocchi con trasmissione in diagonale, controllo orientato oltre la sagoma e passaggio successivo in progressione. — [Presenti: 16 ragazzi | 8 coppie | 4 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Piede d'appoggio ben orientato, ricezione con il piede lontano dall'avversario virtuale, velocita di esecuzione. | Gestisci rotazioni e recuperi per 16 giocatori in campo.",
+            "base_descrizione": "I giocatori si dispongono in due stazioni da 8 elementi. Esercizio di scambio palla a due tocchi con trasmissione in diagonale, controllo orientato oltre la sagoma e passaggio successivo in progressione.",
+            "base_spazi_materiale": "Area di rigore, 4 sagome, 4 palloni",
+            "base_coaching_points": "Piede d'appoggio ben orientato, ricezione con il piede lontano dall'avversario virtuale, velocita di esecuzione."
+          },
+          {
+            "fase": "Esercizi Situazionali (Competitivi)",
+            "nome_esercizio": "Possesso Palla 4v4 con 4 Sponde Esterne",
+            "durata_minuti": 22,
+            "tipologia": "Competitivo",
+            "spazi_materiale": "Spazio 25x25 metri, pettorine, palloni | Area/attrezzi tarati su 16 presenti",
+            "descrizione": "Due squadre da 4 giocatori si affrontano in un 4v4 all'interno del quadrato, supportate da 4 sponde esterne (una per lato) vincolate a due tocchi. La squadra in possesso deve mantenere la palla sfruttando le sponde per ricercare il controllo orientato rapido. — [Presenti: 16 ragazzi | 8 coppie | 4 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Smarcamento preventivo, comunicazione verbale e visiva, intensita di pressione sul portatore. | Gestisci rotazioni e recuperi per 16 giocatori in campo.",
+            "base_descrizione": "Due squadre da 4 giocatori si affrontano in un 4v4 all'interno del quadrato, supportate da 4 sponde esterne (una per lato) vincolate a due tocchi. La squadra in possesso deve mantenere la palla sfruttando le sponde per ricercare il controllo orientato rapido.",
+            "base_spazi_materiale": "Spazio 25x25 metri, pettorine, palloni",
+            "base_coaching_points": "Smarcamento preventivo, comunicazione verbale e visiva, intensita di pressione sul portatore."
+          },
+          {
+            "fase": "Partitella Finale",
+            "nome_esercizio": "Partita a Tema 8v8 con Gol in 2 Tocchi",
+            "durata_minuti": 14,
+            "tipologia": "Partitella",
+            "spazi_materiale": "Regolare campo ridotto, 2 porte, pettorine | Area/attrezzi tarati su 16 presenti",
+            "descrizione": "Partita finale 8 contro 8 a tutto campo ridotto. Regola speciale: ogni giocatore puo toccare la palla al massimo due volte, premiando la qualita del controllo orientato e la rapidita della trasmissione per finalizzare l'azione. — [Presenti: 16 ragazzi | 8 coppie | 4 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Velocita di pensiero prima di ricevere, pulizia tecnica nei passaggi chiave, partecipazione collettiva. | Gestisci rotazioni e recuperi per 16 giocatori in campo.",
+            "base_descrizione": "Partita finale 8 contro 8 a tutto campo ridotto. Regola speciale: ogni giocatore puo toccare la palla al massimo due volte, premiando la qualita del controllo orientato e la rapidita della trasmissione per finalizzare l'azione.",
+            "base_spazi_materiale": "Regolare campo ridotto, 2 porte, pettorine",
+            "base_coaching_points": "Velocita di pensiero prima di ricevere, pulizia tecnica nei passaggi chiave, partecipazione collettiva."
+          }
+        ]
+      },
+      "id": "2026-12-03_1_1796316323"
+    },
+    {
+      "date": "2026-12-07",
+      "category": "Under 16 - 2011",
+      "season": "2026/2027",
+      "present_players": 18,
+      "type": "Tattica",
+      "objective": "Fase di non possesso e compattezza tra le linee",
+      "focus": "Lettura preventiva dello spazio",
+      "duration": 90,
+      "include_match": true,
+      "plan": {
+        "titolo_seduta": "Compattezza e lettura preventiva dello spazio in non possesso",
+        "focus_generale": "Fase di non possesso, densità tra le linee e lettura preventiva dello spazio",
+        "blocchi": [
+          {
+            "fase": "Riscaldamento & Stretching",
+            "nome_esercizio": "attivazione dinamica con mobilità (già svolto 1/2 volte nel mese)",
+            "durata_minuti": 14,
+            "tipologia": "Atletico/Stretching",
+            "spazi_materiale": "Metà campo, cinesini e 18 palloni | Area/attrezzi tarati su 18 presenti",
+            "descrizione": "I 18 giocatori eseguono una corsa continua a ritmo blando con mobilità articolare dinamica (aperture e chiusure dell'anca, torsioni del busto), seguita da skip basso, calciate e allunghi progressivi. Esercizi mirati alla prevenzione degli infortuni. — [Presenti: 18 ragazzi | 9 coppie | 5 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Postura corretta, controllo del baricentro, attivazione mirata di caviglie e anche. | Gestisci rotazioni e recuperi per 18 giocatori in campo.",
+            "base_descrizione": "I 18 giocatori eseguono una corsa continua a ritmo blando con mobilità articolare dinamica (aperture e chiusure dell'anca, torsioni del busto), seguita da skip basso, calciate e allunghi progressivi. Esercizi mirati alla prevenzione degli infortuni.",
+            "base_spazi_materiale": "Metà campo, cinesini e 18 palloni",
+            "base_coaching_points": "Postura corretta, controllo del baricentro, attivazione mirata di caviglie e anche."
+          },
+          {
+            "fase": "Atletica, Forza & Coordinazione",
+            "nome_esercizio": "circuit training propriocettivo e forza preventiva",
+            "durata_minuti": 22,
+            "tipologia": "Atletico/Stretching",
+            "spazi_materiale": "Area di rigore e metà campo, ostricanti, scalette di agilità e tappetini | Area/attrezzi tarati su 18 presenti",
+            "descrizione": "Circuito diviso in 4 stazioni da 3 giocatori ciascuna per turno, con rotazione continua per coprire tutti i 18 ragazzi. Stazione 1: scaletta coordinativa e rapidità. Stazione 2: forza eccentrica e core stability. Stazione 3: cambi di direzione brevi a U. Stazione 4: pliometria bassa su ostacoli bassi. — [Presenti: 18 ragazzi | 9 coppie | 5 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Qualità dell'appoggio plantare, stabilità del ginocchio in atterraggio, massima intensità nei cambi di direzione. | Gestisci rotazioni e recuperi per 18 giocatori in campo.",
+            "base_descrizione": "Circuito diviso in 4 stazioni da 3 giocatori ciascuna per turno, con rotazione continua per coprire tutti i 18 ragazzi. Stazione 1: scaletta coordinativa e rapidità. Stazione 2: forza eccentrica e core stability. Stazione 3: cambi di direzione brevi a U. Stazione 4: pliometria bassa su ostacoli bassi.",
+            "base_spazi_materiale": "Area di rigore e metà campo, ostricanti, scalette di agilità e tappetini",
+            "base_coaching_points": "Qualità dell'appoggio plantare, stabilità del ginocchio in atterraggio, massima intensità nei cambi di direzione."
+          },
+          {
+            "fase": "Esercizi Analitici (Non Competitivi)",
+            "nome_esercizio": "shadow defence e scivolamenti di reparto senza palla",
+            "durata_minuti": 18,
+            "tipologia": "Non Competitivo",
+            "spazi_materiale": "Metà campo, sagome difensive e casacche | Area/attrezzi tarati su 18 presenti",
+            "descrizione": "I 18 giocatori si dividono in due reparti da 9 (difesa a 4 e centrocampo a 4 più un jolly di riferimento o due difensori in più per coprire i ruoli). L'allenatore muove la palla mentalmente o con passaggi lenti tra sagome, e i reparti devono muoversi in sincronia mantenendo le giuste distanze tra le linee (massimo 12-15 metri) e compiendo scivolamenti coordinati. — [Presenti: 18 ragazzi | 9 coppie | 5 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Comunicazione verbale continua tra reparti, orientamento del corpo verso la palla, accorciare in avanti sui passaggi deboli. | Gestisci rotazioni e recuperi per 18 giocatori in campo.",
+            "base_descrizione": "I 18 giocatori si dividono in due reparti da 9 (difesa a 4 e centrocampo a 4 più un jolly di riferimento o due difensori in più per coprire i ruoli). L'allenatore muove la palla mentalmente o con passaggi lenti tra sagome, e i reparti devono muoversi in sincronia mantenendo le giuste distanze tra le linee (massimo 12-15 metri) e compiendo scivolamenti coordinati.",
+            "base_spazi_materiale": "Metà campo, sagome difensive e casacche",
+            "base_coaching_points": "Comunicazione verbale continua tra reparti, orientamento del corpo verso la palla, accorciare in avanti sui passaggi deboli."
+          },
+          {
+            "fase": "Esercizi Situazionali (Competitivi)",
+            "nome_esercizio": "situazione di difesa posizionale 4v4 più 2 mediani",
+            "durata_minuti": 22,
+            "tipologia": "Competitivo",
+            "spazi_materiale": "Metà campo ridotta (circa 40x45 metri), porte regolamentari, palloni e casacche | Area/attrezzi tarati su 18 presenti",
+            "descrizione": "Due squadre da 9 elementi (1 portiere, 4 difensori, 2 centrocampisti, 3 attaccanti). La squadra in possesso attacca cercando il gol, la squadra in non possesso difende con blocco basso/medio (difesa + centrocampo) applicando i principi di densità centrale e lettura delle traiettorie di passaggio. — [Presenti: 18 ragazzi | 9 coppie | 5 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Aggressività sul portatore quando entra in zona di rifinitura, copertura reciproca, lettura preventiva del taglio dell'avversario. | Gestisci rotazioni e recuperi per 18 giocatori in campo.",
+            "base_descrizione": "Due squadre da 9 elementi (1 portiere, 4 difensori, 2 centrocampisti, 3 attaccanti). La squadra in possesso attacca cercando il gol, la squadra in non possesso difende con blocco basso/medio (difesa + centrocampo) applicando i principi di densità centrale e lettura delle traiettorie di passaggio.",
+            "base_spazi_materiale": "Metà campo ridotta (circa 40x45 metri), porte regolamentari, palloni e casacche",
+            "base_coaching_points": "Aggressività sul portatore quando entra in zona di rifinitura, copertura reciproca, lettura preventiva del taglio dell'avversario."
+          },
+          {
+            "fase": "Partitella Finale",
+            "nome_esercizio": "partita a tema 9v9 con transizioni e punteggio condizionato",
+            "durata_minuti": 14,
+            "tipologia": "Partitella",
+            "spazi_materiale": "Campo regolamentare ridotto (area-metà campo), 2 porte, casacche | Area/attrezzi tarati su 18 presenti",
+            "descrizione": "Partitella 9v9 (con portieri). Regola speciale: se la squadra in non possesso recupera palla riconquistandola con una chiusura preventiva entro 3 passaggi dell'avversario, il gol successivo vale triplo. Viene premiata la lettura dello spazio e la compattezza. — [Presenti: 18 ragazzi | 9 coppie | 5 gruppi da ~4 / 3 gruppi da ~6]",
+            "coaching_points": "Compattezza immediata alla perdita del pallone, lettura delle linee di passaggio avversarie per intercetti alti. | Gestisci rotazioni e recuperi per 18 giocatori in campo.",
+            "base_descrizione": "Partitella 9v9 (con portieri). Regola speciale: se la squadra in non possesso recupera palla riconquistandola con una chiusura preventiva entro 3 passaggi dell'avversario, il gol successivo vale triplo. Viene premiata la lettura dello spazio e la compattezza.",
+            "base_spazi_materiale": "Campo regolamentare ridotto (area-metà campo), 2 porte, casacche",
+            "base_coaching_points": "Compattezza immediata alla perdita del pallone, lettura delle linee di passaggio avversarie per intercetti alti."
+          }
+        ]
+      },
+      "id": "2026-12-07_2_1796316411"
+    }
+  ],
   "gemini_api_key": "",
   "auto_github_sync": true,
   "github_repo": "mirkocare81/training_center",
@@ -47,7 +204,8 @@
     "Under 17 - 2010",
     "Under 18 - 2009",
     "Juniores",
-    "Prima Squadra"
+    "Prima Squadra",
+    "Under 12 - 2015"
   ],
   "seasons": [
     "2025/2026",
@@ -55,7 +213,7 @@
     "2027/2028"
   ],
   "active_context": {
-    "category": "Under 15 - 2012",
+    "category": "Under 16 - 2011",
     "season": "2026/2027"
   },
   "focus_items": []
