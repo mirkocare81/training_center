@@ -34,5 +34,10 @@
       "Forza esplosiva e propriocettiva"
     ]
   },
-  "sessions": []
+  "sessions": [],
+  "gemini_api_key": "",
+  "auto_github_sync": true,
+  "github_repo": "mirkocare81/training_center",
+  "github_branch": "main",
+  "github_token": ""
 }
