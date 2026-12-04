@@ -3,7 +3,7 @@
   "theme": {
     "bg_color": "#050508",
     "box_bg": "#0a0d16",
-    "border_color": "#00d4ff",
+    "border_color": "#0080ff",
     "glow_intensity": 15,
     "glow_opacity": 0.45
   },
